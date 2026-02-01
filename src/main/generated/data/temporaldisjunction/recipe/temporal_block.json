@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "temporal_materials",
+  "key": {
+    "I": "temporaldisjunction:temporal_ingot"
+  },
+  "pattern": [
+    "III",
+    "III",
+    "III"
+  ],
+  "result": {
+    "count": 1,
+    "id": "temporaldisjunction:temporal_block"
+  }
+}

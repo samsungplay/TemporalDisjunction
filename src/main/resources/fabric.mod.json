@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "temporaldisjunction",
+  "version": "${version}",
+
+  "name": "Temporal Disjunction",
+  "description": "An ambitious minecraft mod to manipulate time at will",
+  "authors": [
+    "samsungplay"
+  ],
+  "contact": {
+    "homepage": "None",
+    "sources": "Github coming soon"
+  },
+
+  "license": "MIT",
+  "icon": "assets/temporaldisjunction/icon.png",
+
+  "environment": "*",
+  "entrypoints": {
+
+    "main": [
+      "com.infiniteplay.temporaldisjunction.TemporalDisjunctionMod"
+    ],
+    "client" : [
+      "com.infiniteplay.temporaldisjunction.TemporalDisjunctionModClient"
+    ],
+    "fabric-datagen": [
+      "com.infiniteplay.temporaldisjunction.TemporalDisjunctionModDataGenerator"
+    ]
+  },
+  "mixins": [
+    "temporaldisjunction.mixins.json",
+    {
+      "config": "temporaldisjunction.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "fabric": "*",
+    "minecraft": "1.21.11"
+  },
+  "suggests": {
+    "another-mod": "*"
+  },
+  "accessWidener": "temporaldisjunction.accesswidener"
+}

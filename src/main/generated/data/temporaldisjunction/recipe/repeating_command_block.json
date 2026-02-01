@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "group": "command_blocks",
+  "key": {
+    "A": "minecraft:amethyst_block",
+    "C": "minecraft:chain_command_block",
+    "R": "minecraft:repeater"
+  },
+  "pattern": [
+    "AAA",
+    "ACA",
+    "ARA"
+  ],
+  "result": {
+    "count": 1,
+    "id": "minecraft:repeating_command_block"
+  }
+}

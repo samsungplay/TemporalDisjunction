@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/template_command_block",
+  "textures": {
+    "front": "temporaldisjunction:block/temporal_disjunction_unit",
+    "back": "temporaldisjunction:block/temporal_disjunction_unit",
+    "side": "temporaldisjunction:block/temporal_disjunction_unit"
+  }
+}

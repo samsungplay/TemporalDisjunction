@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "Q Q",
+    "QQQ",
+    "QQQ"
+  ],
+  "key": {
+    "Q": {
+      "item": "temporaldisjunction:temporal_ingot"
+    }
+  },
+  "result": {
+    "item": "temporaldisjunction:temporal_insulator_chestplate",
+    "count": 1
+  }
+}

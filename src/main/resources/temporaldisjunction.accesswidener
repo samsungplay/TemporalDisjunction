@@ -1,0 +1,53 @@
+accessWidener   v2  named
+accessible class net/minecraft/scoreboard/Scores
+accessible class net/minecraft/server/MinecraftServer$DebugStart
+accessible method net/minecraft/server/MinecraftServer$DebugStart <init> (JI)V
+accessible method net/minecraft/server/world/ServerChunkLoadingManager tickEntityMovement ()V
+accessible method net/minecraft/server/world/ServerChunkLoadingManager tick (Ljava/util/function/BooleanSupplier;)V
+accessible field net/minecraft/client/texture/SpriteContents animation Lnet/minecraft/client/texture/SpriteContents$Animation;
+accessible field net/minecraft/client/texture/SpriteContents$Animation frames Ljava/util/List;
+mutable field net/minecraft/client/texture/SpriteContents$Animation frames Ljava/util/List;
+accessible class net/minecraft/client/texture/SpriteContents$Animation
+accessible class net/minecraft/client/texture/SpriteContents$AnimationFrame
+accessible field net/minecraft/entity/LivingEntity dead Z
+accessible field net/minecraft/client/sound/OggAudioStream field_51457 J
+accessible field net/minecraft/client/sound/OggAudioStream info Lcom/jcraft/jorbis/Info;
+accessible field net/minecraft/client/sound/RepeatingAudioStream delegate Lnet/minecraft/client/sound/AudioStream;
+accessible method net/minecraft/server/MinecraftServer$ResourceManagerHolder close ()V
+accessible method net/minecraft/scoreboard/Scores <init> ()V
+accessible field net/minecraft/block/entity/AbstractFurnaceBlockEntity cookingTimeSpent I
+accessible field net/minecraft/block/entity/AbstractFurnaceBlockEntity cookingTotalTime I
+accessible field net/minecraft/entity/passive/AbstractHorseEntity items Lnet/minecraft/inventory/SimpleInventory;
+accessible field net/minecraft/screen/BeaconScreenHandler propertyDelegate Lnet/minecraft/screen/PropertyDelegate;
+accessible class net/minecraft/screen/BeaconScreenHandler$PaymentSlot
+accessible class net/minecraft/village/ZombieSiegeManager$State
+accessible method net/minecraft/network/ClientConnection handleQueuedTasks ()V
+accessible method net/minecraft/network/ClientConnection updateStats ()V
+accessible field net/minecraft/client/MinecraftClient uptimeInTicks J
+accessible field net/minecraft/client/MinecraftClient itemUseCooldown I
+accessible method net/minecraft/client/MinecraftClient handleInputEvents ()V
+accessible field net/minecraft/client/render/WorldRenderer ticks I
+accessible field net/minecraft/server/MinecraftServer idleTickCount I
+accessible method net/minecraft/server/MinecraftServer runAutosave ()V
+accessible field net/minecraft/server/MinecraftServer ticksUntilAutosave I
+#accessible method net/minecraft/client/particle/ParticleManager tickParticle (Lnet/minecraft/client/particle/Particle;)V
+accessible field net/minecraft/village/raid/RaidManager currentTime I
+accessible method net/minecraft/server/world/ServerChunkManager updateChunks ()Z
+accessible method net/minecraft/server/world/ServerChunkManager initChunkCaches ()V
+accessible field net/minecraft/server/network/ServerPlayNetworkHandler sequence I
+accessible field net/minecraft/server/network/ServerPlayNetworkHandler ticks I
+accessible field net/minecraft/server/network/ServerPlayNetworkHandler lastTickMovePacketsCount I
+accessible field net/minecraft/server/network/ServerPlayNetworkHandler floating Z
+accessible field net/minecraft/server/network/ServerPlayNetworkHandler floatingTicks I
+accessible field net/minecraft/server/network/ServerPlayNetworkHandler topmostRiddenEntity Lnet/minecraft/entity/Entity;
+accessible field net/minecraft/server/network/ServerPlayNetworkHandler vehicleFloating Z
+accessible field net/minecraft/server/network/ServerPlayNetworkHandler vehicleFloatingTicks I
+accessible method net/minecraft/server/network/ServerCommonNetworkHandler baseTick ()V
+accessible method net/minecraft/server/world/ServerWorld tickWeather ()V
+accessible method net/minecraft/server/world/ServerWorld tickTime ()V
+accessible method net/minecraft/server/world/ServerWorld processSyncedBlockEvents ()V
+accessible field net/minecraft/client/sound/SoundSystem ticks I
+accessible method net/minecraft/world/WanderingTraderManager doesNotSuffocateAt (Lnet/minecraft/world/BlockView;Lnet/minecraft/util/math/BlockPos;)Z
+
+
+#accessible method net/minecraft/server/world/ServerChunkManager$ChunkWithHolder <init> (Lnet/minecraft/world/chunk/WorldChunk;Lnet/minecraft/server/world/ChunkHolder;)V

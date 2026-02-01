@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "III",
+    "ICI",
+    "ILI"
+  ],
+  "key": {
+    "C": {
+      "item": "minecraft:command_block"
+    },
+    "I": {
+      "item": "minecraft:chain"
+    },
+    "L" : {
+      "item" : "minecraft:lever"
+    }
+
+  },
+  "result": {
+    "item": "minecraft:chain_command_block",
+    "count": 1
+  }
+}

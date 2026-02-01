@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_temporal_disjunction_unit": {
+      "conditions": {
+        "items": [
+          {
+            "items": "temporaldisjunction:temporal_disjunction_unit"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_the_recipe": {
+      "conditions": {
+        "recipe": "temporaldisjunction:mtdu"
+      },
+      "trigger": "minecraft:recipe_unlocked"
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_temporal_disjunction_unit"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "temporaldisjunction:mtdu"
+    ]
+  }
+}

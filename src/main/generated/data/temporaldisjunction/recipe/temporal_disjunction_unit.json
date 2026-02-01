@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "group": "temporal_disjunction_unit",
+  "key": {
+    "B": "minecraft:echo_shard",
+    "C": "minecraft:clock",
+    "E": "temporaldisjunction:temporal_essence",
+    "N": "minecraft:netherite_block",
+    "R": "minecraft:repeating_command_block",
+    "T": "temporaldisjunction:temporal_block"
+  },
+  "pattern": [
+    "ECE",
+    "TRT",
+    "NBN"
+  ],
+  "result": {
+    "count": 1,
+    "id": "temporaldisjunction:temporal_disjunction_unit"
+  }
+}

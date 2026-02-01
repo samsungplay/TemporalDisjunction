@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "group": "temporal_materials",
+  "ingredients": [
+    "temporaldisjunction:temporal_block"
+  ],
+  "result": {
+    "count": 9,
+    "id": "temporaldisjunction:temporal_ingot"
+  }
+}

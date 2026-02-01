@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "group": "command_blocks",
+  "key": {
+    "D": "minecraft:diamond_block",
+    "O": "minecraft:copper_block",
+    "S": "minecraft:observer"
+  },
+  "pattern": [
+    "ODO",
+    "DSD",
+    "ODO"
+  ],
+  "result": {
+    "count": 1,
+    "id": "minecraft:command_block"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "corner_register": {
+    "sounds": [
+      "temporaldisjunction:corner_register"
+    ]
+  },
+  "error": {
+    "sounds": [
+      "temporaldisjunction:error"
+    ]
+  },
+  "link_region": {
+    "sounds": [
+      "temporaldisjunction:link_region"
+    ]
+  },
+  "register": {
+    "sounds": [
+      "temporaldisjunction:register"
+    ]
+  },
+  "time_manipulation": {
+    "sounds": [
+      "temporaldisjunction:time_manipulation"
+    ]
+  },
+  "clock" : {
+    "sounds" : [
+      "temporaldisjunction:clock"
+    ]
+  },
+  "activate_time_stone" : {
+    "sounds" : [
+      "temporaldisjunction:activate_time_stone"
+    ]
+  },
+  "reality_stone_activate" : {
+    "sounds" : [
+      "temporaldisjunction:reality_stone_activate"
+    ]
+  }
+}

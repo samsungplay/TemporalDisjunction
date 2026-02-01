@@ -1,0 +1,23 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "NNN",
+    "NEN",
+    "NCN"
+  ],
+  "key": {
+    "N" : {
+      "item" : "temporaldisjunction:temporal_block"
+    },
+    "E" : {
+      "item" : "temporaldisjunction:temporal_essence"
+    },
+    "C": {
+      "item" : "minecraft:repeating_command_block"
+    }
+  },
+  "result": {
+    "item": "temporaldisjunction:temporal_disjunction_unit",
+    "count": 1
+  }
+}

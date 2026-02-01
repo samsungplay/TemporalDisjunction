@@ -1,0 +1,14 @@
+{
+  "layers": {
+    "humanoid": [
+      {
+        "texture": "temporaldisjunction:temporal_insulator"
+      }
+    ],
+    "humanoid_leggings": [
+      {
+        "texture": "temporaldisjunction:temporal_insulator"
+      }
+    ]
+  }
+}

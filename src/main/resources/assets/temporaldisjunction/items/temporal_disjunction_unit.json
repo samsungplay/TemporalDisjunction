@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "temporaldisjunction:block/temporal_disjunction_unit"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "group": "command_blocks",
+  "key": {
+    "C": "minecraft:command_block",
+    "H": "minecraft:iron_chain",
+    "I": "minecraft:oxidized_copper"
+  },
+  "pattern": [
+    "III",
+    "ICI",
+    "IHI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "minecraft:chain_command_block"
+  }
+}

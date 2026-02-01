@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "QQQ",
+    "QQQ",
+    "QQQ"
+  ],
+  "key": {
+    "Q": {
+      "item": "temporaldisjunction:temporal_ingot"
+    }
+  },
+  "result": {
+    "item": "temporaldisjunction:temporal_block",
+    "count": 1
+  }
+}

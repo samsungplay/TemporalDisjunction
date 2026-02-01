@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "temporaldisjunction:block/temporal_block"
+    }
+  }
+}

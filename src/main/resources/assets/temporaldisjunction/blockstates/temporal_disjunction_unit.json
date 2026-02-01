@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "active=false": {
+      "model": "temporaldisjunction:block/temporal_disjunction_unit"
+    },
+    "active=true": {
+      "model": "temporaldisjunction:block/temporal_disjunction_unit_active"
+    }
+  }
+}

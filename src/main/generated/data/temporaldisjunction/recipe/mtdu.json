@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "group": "mtdu",
+  "key": {
+    "C": "minecraft:recovery_compass",
+    "D": "temporaldisjunction:temporal_disjunction_unit",
+    "E": "temporaldisjunction:temporal_essence",
+    "I": "temporaldisjunction:temporal_block",
+    "R": "minecraft:redstone_block",
+    "T": "minecraft:ender_eye"
+  },
+  "pattern": [
+    "ECE",
+    "IDI",
+    "TRT"
+  ],
+  "result": {
+    "count": 1,
+    "id": "temporaldisjunction:mtdu"
+  }
+}
