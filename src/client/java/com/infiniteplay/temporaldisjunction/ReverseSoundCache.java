@@ -95,10 +95,6 @@ public final class ReverseSoundCache {
                 long readyEntries = entries.values().stream()
                         .filter(entry -> entry.status == GenerationStatus.READY)
                         .count();
-                TemporalDisjunctionMod.LOGGER.info(
-                        "rewind_sound cache_ready ready={} failed={} total={}",
-                        readyEntries, entries.size() - readyEntries, entries.size()
-                );
             } catch (Exception exception) {
                 TemporalDisjunctionMod.LOGGER.error("Failed to eagerly prepare reverse sound cache", exception);
             } finally {

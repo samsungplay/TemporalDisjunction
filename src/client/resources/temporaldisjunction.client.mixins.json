@@ -51,6 +51,7 @@
 		"SplashScreenMixin",
 		"SpriteAtlasTextureMixin",
 		"TestMixin",
+		"TrialSpawnerMixinClient",
 		"WorldBorderRenderingMixin",
 		"WorldRendererMixin",
 		"WorldMixinClient",

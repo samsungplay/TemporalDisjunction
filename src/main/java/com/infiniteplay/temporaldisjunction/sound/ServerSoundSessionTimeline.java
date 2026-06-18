@@ -223,10 +223,6 @@ public final class ServerSoundSessionTimeline {
         if (!(GLOBAL_TIMELINE.equals(timeline) && session.type() == SoundSessionType.STREAM)) {
             broadcast(session, RewindSoundSessionStartS2CPacket.of(session, time, false));
         }
-        com.infiniteplay.temporaldisjunction.TemporalDisjunctionMod.LOGGER.info(
-                "rewind_sound session_started id={} type={} sound={} timeline={} time={} position={}",
-                session.sessionId(), session.type(), session.soundEventId(), timeline, time, session.anchor().position()
-        );
         startedSessions.increment();
     }
 
@@ -245,10 +241,6 @@ public final class ServerSoundSessionTimeline {
         sessionsById.put(stopped.sessionId(), stopped);
         rememberTransition(stopped, time, TransitionType.STOP);
         broadcast(stopped, new RewindSoundSessionStopS2CPacket(stopped.sessionId()));
-        com.infiniteplay.temporaldisjunction.TemporalDisjunctionMod.LOGGER.info(
-                "rewind_sound session_stopped id={} type={} sound={} timeline={} time={}",
-                stopped.sessionId(), stopped.type(), stopped.soundEventId(), stopped.regionId(), time
-        );
         stoppedSessions.increment();
     }
 
@@ -259,10 +251,6 @@ public final class ServerSoundSessionTimeline {
         String key = session.sessionId() + "\u0000" + region.id;
         if (reverseAnnouncements.add(key)) {
             broadcast(session, RewindSoundSessionStartS2CPacket.of(session, region.time, true));
-            com.infiniteplay.temporaldisjunction.TemporalDisjunctionMod.LOGGER.info(
-                    "rewind_sound session_reverse_announced id={} type={} sound={} region={} time={}",
-                    session.sessionId(), session.type(), session.soundEventId(), region.id, region.time
-            );
         }
     }
 

@@ -36,10 +36,6 @@ public final class ClientRewindSoundManager {
     }
 
     public static void playOneShot(Minecraft client, RewindOneShotSoundS2CPacket packet) {
-        TemporalDisjunctionMod.LOGGER.info(
-                "rewind_sound client_received event={} sound={} cacheReady={} position={}",
-                packet.eventId(), packet.soundEventId(), ReverseSoundCache.isReady(), packet.position()
-        );
         if (!playedEvents.add(packet.eventId()) || client.level == null) {
             return;
         }
@@ -47,10 +43,6 @@ public final class ClientRewindSoundManager {
                 && !ReverseSoundCache.isReady()) {
             missingReverseAssets.increment();
             playedEvents.remove(packet.eventId());
-            TemporalDisjunctionMod.LOGGER.warn(
-                    "rewind_sound dropped_cache_not_ready event={} sound={} preparing={}",
-                    packet.eventId(), packet.soundEventId(), ReverseSoundCache.isPreparing()
-            );
             return;
         }
 
@@ -70,26 +62,11 @@ public final class ClientRewindSoundManager {
                     && (sound.getSound() == null
                     || ReverseSoundCache.get(sound.getSound().getPath()).isEmpty())) {
                 missingReverseAssets.increment();
-                TemporalDisjunctionMod.LOGGER.warn(
-                        "rewind_sound missing_concrete_asset event={} sound={} concrete={}",
-                        packet.eventId(), packet.soundEventId(),
-                        sound.getSound() == null ? "<unresolved>" : sound.getSound().getPath()
-                );
                 return;
             }
             client.getSoundManager().play(sound);
-            TemporalDisjunctionMod.LOGGER.info(
-                    "rewind_sound client_play_requested event={} concrete={}",
-                    packet.eventId(), sound.getSound().getPath()
-            );
         } catch (RuntimeException exception) {
             playbackFailures.increment();
-            TemporalDisjunctionMod.LOGGER.warn(
-                    "Failed rewind sound playback event={} sound={}",
-                    packet.eventId(),
-                    packet.soundEventId(),
-                    exception
-            );
         }
     }
 
@@ -107,11 +84,6 @@ public final class ClientRewindSoundManager {
     }
 
     public static void startSession(Minecraft client, RewindSoundSessionStartS2CPacket packet) {
-        TemporalDisjunctionMod.LOGGER.info(
-                "rewind_sound session_received id={} type={} sound={} reverse={} cacheReady={} position={}",
-                packet.sessionId(), packet.sessionType(), packet.soundEventId(), packet.reverse(),
-                ReverseSoundCache.isReady(), packet.anchor().position()
-        );
         ActiveSession existing = activeSessions.get(packet.sessionId());
         if (existing != null) {
             if (existing.reverse == packet.reverse()
@@ -304,10 +276,6 @@ public final class ClientRewindSoundManager {
             DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(position);
             long currentTime = region == null ? level.getGameTime() : region.time;
             boolean reverse = region != null && region.isRewind;
-            TemporalDisjunctionMod.LOGGER.warn(
-                    "rewind_sound recovering_inactive_stream id={} reverse={} time={}",
-                    session.sessionId, reverse, currentTime
-            );
             seekSession(
                     client,
                     new RewindSoundSessionSeekS2CPacket(
@@ -322,10 +290,6 @@ public final class ClientRewindSoundManager {
     private static void playSession(Minecraft client, ActiveSession session) {
         if (!ReverseSoundCache.isReady()) {
             missingReverseAssets.increment();
-            TemporalDisjunctionMod.LOGGER.warn(
-                    "rewind_sound session_cache_not_ready id={} type={} sound={}",
-                    session.sessionId, session.type, session.soundEventId
-            );
             return;
         }
         Vec3 position = resolvePosition(client.level, session.anchor);
@@ -340,19 +304,11 @@ public final class ClientRewindSoundManager {
         sound.resolve(client.getSoundManager());
         if (sound.getSound() == null) {
             playbackFailures.increment();
-            TemporalDisjunctionMod.LOGGER.warn(
-                    "rewind_sound session_unresolved id={} type={} sound={}",
-                    session.sessionId, session.type, session.soundEventId
-            );
             return;
         }
         ReverseSoundCache.CacheEntry cache = ReverseSoundCache.getEntry(sound.getSound().getPath()).orElse(null);
         if (cache == null || cache.durationFrames() <= 0L) {
             missingReverseAssets.increment();
-            TemporalDisjunctionMod.LOGGER.warn(
-                    "rewind_sound session_missing_asset id={} type={} sound={} concrete={}",
-                    session.sessionId, session.type, session.soundEventId, sound.getSound().getPath()
-            );
             return;
         }
         long elapsedTicks = Math.max(0L, Math.abs(session.currentRegionTime - session.startRegionTime));
@@ -372,10 +328,6 @@ public final class ClientRewindSoundManager {
                 session.reverse ? PlaybackState.PLAYING_REVERSE : PlaybackState.PLAYING_FORWARD
         ));
         client.getSoundManager().play(phasedSound);
-        TemporalDisjunctionMod.LOGGER.info(
-                "rewind_sound session_play_requested id={} type={} concrete={} reverse={} frameOffset={}",
-                session.sessionId, session.type, sound.getSound().getPath(), session.reverse, offset
-        );
     }
 
     private static Vec3 resolvePosition(ClientLevel level, SoundAnchor anchor) {

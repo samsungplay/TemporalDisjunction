@@ -57,7 +57,7 @@ import java.util.*;
 public class MemoryBundle {
 
     public enum MemoryType {
-        ENTITY_SPAWN, ENTITY_DESTROY, ENTITY_POSITION, ENTITY_DAMAGED, ENTITY_DATA, ENTITY_TARGET_UPDATE, BRAIN_STATE, ENTITY_MOUNT, ENTITY_DISMOUNT, ENTITY_EQUIP, PLAYER_JOIN, BLOCK_UPDATE, HAND_SWING, SET_WORLD_SPAWN, SET_PLAYER_SPAWN, LEASH_UPDATE, HUNGER_UPDATE, EXP_UPDATE, PLAYER_DIMENSION_UPDATE, OPEN_SCREEN, PLAYER_INVENTORY_UPDATE, ENTITY_INVENTORY_UPDATE, CLOSE_SCREEN, CREATIVE_INVENTORY_SELECT_TAB,
+        ENTITY_SPAWN, ENTITY_DESTROY, ENTITY_POSITION, ENTITY_DAMAGED, ENTITY_DATA, ENTITY_FIRE_TICKS, ENTITY_TARGET_UPDATE, BRAIN_STATE, ENTITY_MOUNT, ENTITY_DISMOUNT, ENTITY_EQUIP, PLAYER_JOIN, BLOCK_UPDATE, HAND_SWING, SET_WORLD_SPAWN, SET_PLAYER_SPAWN, LEASH_UPDATE, HUNGER_UPDATE, EXP_UPDATE, PLAYER_DIMENSION_UPDATE, OPEN_SCREEN, PLAYER_INVENTORY_UPDATE, ENTITY_INVENTORY_UPDATE, CLOSE_SCREEN, CREATIVE_INVENTORY_SELECT_TAB,
         BLOCK_ENTITY_INVENTORY_UPDATE, SCREEN_PROPERTY_UPDATE, BLOCK_ENTITY_UPDATE, BLOCK_ANIMATION, BLOCK_BREAKING_INFO, GAME_STATE_UPDATE, WEATHER_UPDATE, TIME_SKIP, ADVANCEMENT_UPDATE, RECIPE_BOOK_UPDATE, STATUS_EFFECT_UPDATE, SET_CAMERA_ENTITY, WORLD_BORDER_UPDATE, TITLE_UPDATE, SCOREBOARD_UPDATE, TEAM_UPDATE, ENTITY_ATTRIBUTE_UPDATE, OFFERS_UPDATE, VILLAGER_EXP_UPDATE, VILLAGER_PROGRESS_UPDATE, VILLAGER_GOSSIPS_UPDATE, SLOT,
         ENDER_CHEST_INVENTORY_UPDATE
     }
@@ -699,6 +699,22 @@ public class MemoryBundle {
                     ((ServerPlayer) entity).doTick();
 
                 }
+                return true;
+            }
+
+        } else if (type == MemoryType.ENTITY_FIRE_TICKS) {
+            UUID entityUUID = (UUID) content[0];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[1];
+            Vec3 position = (Vec3) content[2];
+            int fireTicks = (int) content[3];
+
+            Entity entity = server.getLevel(dimension).getEntity(entityUUID);
+            if (entity != null
+                    && region.contains(position)
+                    && region.contains(entity.position())
+                    && region.dimension.equals(dimension.identifier().toString())
+                    && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+                entity.setRemainingFireTicks(fireTicks);
                 return true;
             }
 

@@ -5,7 +5,6 @@ import com.google.common.collect.Multimap;
 import com.infiniteplay.temporaldisjunction.*;
 import com.infiniteplay.temporaldisjunction.packets.WriteMemoryC2SPacket;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -24,7 +23,6 @@ import net.minecraft.util.Util;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.openal.AL10;
 import org.lwjgl.openal.AL11;
-import org.objectweb.asm.Opcodes;
 import org.slf4j.Logger;
 import org.slf4j.Marker;
 import org.spongepowered.asm.mixin.Final;
@@ -51,7 +49,6 @@ import java.util.function.Consumer;
 
 @Mixin(SoundEngine.class)
 public abstract class SoundSystemMixin {
-
     @Shadow
     private int tickCount;
 
@@ -213,10 +210,6 @@ public abstract class SoundSystemMixin {
                 );
                 source.setLooping(soundInstance.isLooping());
                 source.play();
-                TemporalDisjunctionMod.LOGGER.info(
-                        "rewind_sound reverse_channel_started sound={} frameOffset={} looping={}",
-                        sound.getPath(), frameOffset, soundInstance.isLooping()
-                );
             })).exceptionally(exception -> {
                 LOGGER.error("Failed to attach reverse sound {}", sound.getPath(), exception);
                 return null;
@@ -246,23 +239,6 @@ public abstract class SoundSystemMixin {
                             (int) Math.min(Integer.MAX_VALUE, playback.temporaldisjunction$frameOffset())
                     );
                 }
-                if (!soundInstance.isRelative()) {
-                    int pointer = ((ISource) source).getPointer();
-                    int bufferID = AL10.alGetSourcei(pointer, AL10.AL_BUFFER);
-                    int bufferSize = AL10.alGetBufferi(bufferID, AL10.AL_SIZE);
-                    int frequency = AL10.alGetBufferi(bufferID, AL10.AL_FREQUENCY);
-                    int channels = AL10.alGetBufferi(bufferID, AL10.AL_CHANNELS);
-                    int bitsPerSample = AL10.alGetBufferi(bufferID, AL10.AL_BITS);
-
-                    double duration = ((double) bufferSize) / (frequency * channels * ((float) bitsPerSample / (float) 8));
-
-
-                    saveSound(soundInstance, (long) (duration * 1000), -1);
-
-                } else {
-                    //TemporalDisjunctionMod.LOGGER.info(" a looping sound !" + soundInstance.getIdentifier());
-                }
-
                 if (region != null && !(soundInstance instanceof SessionSoundInstance)) {
                     float pitch = AL10.alGetSourcef(((ISource) source).getPointer(), AL10.AL_PITCH);
                     source.setPitch(pitch * region.getTimeMultiplier());
@@ -334,10 +310,6 @@ public abstract class SoundSystemMixin {
                         }
                         source.attachBufferStream(reverseStream);
                         source.play();
-                        TemporalDisjunctionMod.LOGGER.info(
-                                "rewind_sound reverse_stream_started sound={} frameOffset={}",
-                                sound.getPath(), frameOffset
-                        );
                     });
                 }).exceptionally(exception -> {
                     LOGGER.error("Failed to attach reverse sound stream {}", sound.getPath(), exception);
@@ -393,12 +365,7 @@ public abstract class SoundSystemMixin {
 
         this.soundInstance.set(sound);
         Vec3 pos = new Vec3(sound.getX(), sound.getY(), sound.getZ());
-        DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(pos);
-        field.set(region);
-        if (region != null && !region.isRewind
-                && sound.isLooping() && !(sound instanceof SessionSoundInstance)) {
-            info.setReturnValue(SoundEngine.PlayResult.NOT_STARTED);
-        }
+        field.set(TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(pos));
     }
 
     @Inject(at = @At(value = "RETURN"), method = "play(Lnet/minecraft/client/resources/sounds/SoundInstance;)Lnet/minecraft/client/sounds/SoundEngine$PlayResult;")
@@ -435,38 +402,6 @@ public abstract class SoundSystemMixin {
     }
 
 
-    @WrapOperation(
-            method = "tickInGameSound",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/resources/sounds/TickableSoundInstance;canPlaySound()Z")
-    )
-    private boolean modifyCanPlay(TickableSoundInstance tickableSoundInstance, Operation<Boolean> original) {
-        Vec3 soundPos = new Vec3(tickableSoundInstance.getX(), tickableSoundInstance.getY(), tickableSoundInstance.getZ());
-        if (!TemporalDisjunctionUnitClient.shouldTickClient(TemporalDisjunctionMod.currentRenderK, soundPos)) {
-            return true;
-        }
-        return original.call(tickableSoundInstance);
-    }
-
-    @WrapWithCondition(
-            method = "tickInGameSound",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/resources/sounds/TickableSoundInstance;tick()V", ordinal = 0)
-    )
-    private boolean modifyTickableSoundInstanceTick(TickableSoundInstance tickableSoundInstance) {
-        Vec3 soundPos = new Vec3(tickableSoundInstance.getX(), tickableSoundInstance.getY(), tickableSoundInstance.getZ());
-        adjustableTickableSoundInstance.set(tickableSoundInstance);
-        return TemporalDisjunctionUnitClient.shouldTickClient(TemporalDisjunctionMod.currentRenderK, soundPos);
-    }
-
-    @WrapOperation(
-            method = "tickInGameSound",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/resources/sounds/TickableSoundInstance;isStopped()Z")
-    )
-    private boolean modifyIsTickableSoundInstanceDone(TickableSoundInstance instance, Operation<Boolean> original) {
-        Vec3 soundPos = new Vec3(instance.getX(), instance.getY(), instance.getZ());
-
-        return TemporalDisjunctionUnitClient.shouldTickClient(TemporalDisjunctionMod.currentRenderK, soundPos) && original.call(instance);
-    }
-
 //    @WrapOperation(
 //            method = "tickInGameSound",
 //            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/SoundEngine;calculatePitch(Lnet/minecraft/client/resources/sounds/SoundInstance;)F")
@@ -479,251 +414,9 @@ public abstract class SoundSystemMixin {
 //    }
 
     @Unique
-    private ThreadLocal<Float> adjustedVolume = new ThreadLocal<>();
-    @Unique
-    private ThreadLocal<Float> adjustedPitch = new ThreadLocal<>();
-    @Unique
-    private ThreadLocal<SoundInstance> adjustableTickableSoundInstance = new ThreadLocal<>();
-
-
-    @ModifyExpressionValue(
-            method = "tickInGameSound",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/SoundEngine;calculatePitch(Lnet/minecraft/client/resources/sounds/SoundInstance;)F")
-    )
-    private float modifyAdjustedPitch(float original) {
-        adjustedPitch.set(original);
-        return original;
-    }
-
-    @ModifyExpressionValue(
-            method = "tickInGameSound",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/SoundEngine;calculateVolume(Lnet/minecraft/client/resources/sounds/SoundInstance;)F")
-    )
-    private float modifyAdjustedVolume(float original) {
-        adjustedVolume.set(original);
-        return original;
-    }
-
-    @WrapOperation(
-            method = "tickInGameSound",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/ChannelAccess$ChannelHandle;execute(Ljava/util/function/Consumer;)V")
-    )
-    private void modifySourceRun(ChannelAccess.ChannelHandle instance, Consumer<Channel> action, Operation<Void> original) {
-
-        final Float adjustedVolumeValue = adjustedVolume.get();
-        final Float adjustedPitchValue = adjustedPitch.get();
-        final SoundInstance soundInstance = adjustableTickableSoundInstance.get();
-        adjustedPitch.remove();
-        adjustedVolume.remove();
-        adjustableTickableSoundInstance.remove();
-        if (soundInstance == null || adjustedVolumeValue == null || adjustedPitchValue == null) {
-            original.call(instance, action);
-            return;
-        }
-        final float volume = adjustedVolumeValue;
-        final float pitch = adjustedPitchValue;
-
-        Consumer<Channel> sourceConsumer = (source) -> {
-            DisjunctionField field = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(new Vec3(soundInstance.getX(), soundInstance.getY(), soundInstance.getZ()));
-            if (field != null && !field.isRewind
-                    && soundInstance.isLooping() && !(soundInstance instanceof SessionSoundInstance)) {
-                source.stop();
-                return;
-            }
-            //adjust tickable sound sources
-            source.setVolume(volume);
-            source.setPitch(pitch * (field == null ? 1.0f : Math.abs(field.getTimeMultiplier())));
-            source.setSelfPosition(new Vec3(soundInstance.getX(), soundInstance.getY(), soundInstance.getZ()));
-        };
-
-        original.call(instance, sourceConsumer);
-    }
-
-    @Unique
-    private ThreadLocal<SoundInstance> tickSoundInstance = new ThreadLocal<>();
-
-    @Inject(
-            method = "tickInGameSound",
-            at = @At(value = "INVOKE", target = "Ljava/util/Map$Entry;getValue()Ljava/lang/Object;", ordinal = 0, shift = At.Shift.AFTER),
-            locals = LocalCapture.CAPTURE_FAILHARD
-    )
-    private void afterGetValue(CallbackInfo ci, Iterator iterator, Map.Entry<SoundInstance, ChannelAccess.ChannelHandle> entry) {
-        tickSoundInstance.set(entry.getKey());
-
-    }
-
-
-    @Inject(at = @At(value = "RETURN"), method = "tickInGameSound")
-    private void onTickEnd(CallbackInfo ci) {
-        tickSoundInstance.remove();
-        adjustedPitch.remove();
-        adjustedVolume.remove();
-        adjustableTickableSoundInstance.remove();
-    }
-
-
-    @ModifyExpressionValue(
-            method = "tickInGameSound",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/sounds/SoundEngine;tickCount:I", opcode = Opcodes.GETFIELD, ordinal = 0)
-    )
-    private int modifyGetTicks(int original) {
-        SoundInstance tickableSoundInstance = tickSoundInstance.get();
-        if (tickableSoundInstance == null) {
-            return original;
-        }
-        DisjunctionField field = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(new Vec3(tickableSoundInstance.getX(), tickableSoundInstance.getY(), tickableSoundInstance.getZ()));
-        if (field == null) {
-            return original;
-        }
-
-        return ((DisjunctionFieldClient) field).soundTicks;
-    }
-
-    @ModifyExpressionValue(
-            method = "tickInGameSound",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/sounds/SoundEngine;tickCount:I", opcode = Opcodes.GETFIELD, ordinal = 1)
-    )
-    private int modifyGetTicks2(int original) {
-        SoundInstance tickableSoundInstance = tickSoundInstance.get();
-        if (tickableSoundInstance == null) {
-            return original;
-        }
-        DisjunctionField field = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(new Vec3(tickableSoundInstance.getX(), tickableSoundInstance.getY(), tickableSoundInstance.getZ()));
-        if (field == null) {
-            return original;
-        }
-        return ((DisjunctionFieldClient) field).soundTicks;
-    }
-
-    @Unique
     private static File temporaldisjunction$reversePath(Sound sound) throws IOException {
         return ReverseSoundCache.get(sound.getPath())
                 .map(java.nio.file.Path::toFile)
                 .orElseThrow(() -> new IOException("Reverse asset was not eagerly cached: " + sound.getPath()));
     }
-
-    @ModifyExpressionValue(
-            method = "tickInGameSound",
-            at = @At(value = "INVOKE", target = "Ljava/util/Iterator;next()Ljava/lang/Object;", ordinal = 2)
-    )
-    private Object modifyNext(Object original) {
-        Map.Entry<SoundInstance, Integer> entry = (Map.Entry<SoundInstance, Integer>) original;
-        tickSoundInstance.set(entry.getKey());
-        return original;
-    }
-
-    @ModifyExpressionValue(
-            method = "tickInGameSound",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/sounds/SoundEngine;tickCount:I", opcode = Opcodes.GETFIELD, ordinal = 2)
-    )
-    private int modifyGetTicks3(int original) {
-
-
-        SoundInstance tickableSoundInstance = tickSoundInstance.get();
-        if (tickableSoundInstance == null) {
-            return original;
-        }
-
-
-        DisjunctionField field = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(new Vec3(tickableSoundInstance.getX(), tickableSoundInstance.getY(), tickableSoundInstance.getZ()));
-        if (field == null) {
-            return original;
-        }
-
-
-        return ((DisjunctionFieldClient) field).soundTicks;
-    }
-
-    @Unique
-    ThreadLocal<SoundInstance> delayedSoundInstance = new ThreadLocal<>();
-
-    @Inject(
-            method = "playDelayed",
-            at = @At(value = "HEAD")
-    )
-    private void onPlayWithDelay(SoundInstance sound, int delay, CallbackInfo ci) {
-        delayedSoundInstance.set(sound);
-    }
-
-    @ModifyExpressionValue(
-            method = "playDelayed",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/sounds/SoundEngine;tickCount:I", opcode = Opcodes.GETFIELD)
-    )
-    private int modifyGetTicks4(int original) {
-        SoundInstance soundInstance = delayedSoundInstance.get();
-        delayedSoundInstance.remove();
-        if (soundInstance == null) {
-            return original;
-        }
-        DisjunctionField field = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(new Vec3(soundInstance.getX(), soundInstance.getY(), soundInstance.getZ()));
-        if (field == null) {
-            return original;
-        }
-        return ((DisjunctionFieldClient) field).soundTicks;
-    }
-
-    @ModifyExpressionValue(
-            method = "play(Lnet/minecraft/client/resources/sounds/SoundInstance;)Lnet/minecraft/client/sounds/SoundEngine$PlayResult;",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/sounds/SoundEngine;tickCount:I", opcode = Opcodes.GETFIELD)
-    )
-    private int modifyGetTicks5(int original) {
-        SoundInstance soundInstance = this.soundInstance.get();
-        if (soundInstance == null) {
-            return original;
-        }
-        DisjunctionField field = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(new Vec3(soundInstance.getX(), soundInstance.getY(), soundInstance.getZ()));
-        if (field == null) {
-            return original;
-        }
-        return ((DisjunctionFieldClient) field).soundTicks;
-    }
-
-    @Unique
-    private ThreadLocal<SoundInstance> testedSoundInstance = new ThreadLocal<>();
-
-    @Inject(
-            at = @At(value = "HEAD"),
-            method = "isActive"
-    )
-    private void onIsPlaying(SoundInstance sound, CallbackInfoReturnable<Boolean> cir) {
-        testedSoundInstance.set(sound);
-    }
-
-    @ModifyExpressionValue(
-            method = "isActive",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/sounds/SoundEngine;tickCount:I", opcode = Opcodes.GETFIELD)
-    )
-    private int modifyGetTicks6(int original) {
-        SoundInstance soundInstance = testedSoundInstance.get();
-        testedSoundInstance.remove();
-        if (soundInstance == null) {
-            return original;
-        }
-        DisjunctionField field = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(new Vec3(soundInstance.getX(), soundInstance.getY(), soundInstance.getZ()));
-        if (field == null) {
-            return original;
-        }
-        return ((DisjunctionFieldClient) field).soundTicks;
-    }
-
-
-    @WrapWithCondition(
-            method = "tickInGameSound",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/sounds/SoundEngine;tickCount:I", opcode = Opcodes.PUTFIELD, ordinal = 0)
-    )
-    private boolean modifyIncrementTick(SoundEngine instance, int value) {
-        for (String dimension : TemporalDisjunctionUnitClient.dimensionRegionsClientMap.keySet()) {
-            TemporalDisjunctionUnitClient.dimensionRegionsClientMap.putIfAbsent(dimension, new ConcurrentHashMap<>());
-            for (DisjunctionField field : TemporalDisjunctionUnitClient.dimensionRegionsClientMap.get(dimension).values()) {
-                DisjunctionFieldClient clientField = (DisjunctionFieldClient) field;
-                int renderCalls = clientField.renderCalls;
-                if (TemporalDisjunctionMod.currentRenderK < Math.min(renderCalls, 20) && !clientField.isRewind) {
-                    clientField.soundTicks++;
-                }
-            }
-        }
-        return TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i;
-    }
-
-
 }

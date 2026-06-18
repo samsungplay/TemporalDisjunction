@@ -118,21 +118,12 @@ public final class ServerSoundTimeline {
             }
         }
         capturedOneShots.increment();
-        TemporalDisjunctionMod.LOGGER.info(
-                "rewind_sound captured event={} sound={} region={} time={} position={}",
-                event.eventId(), event.soundEventId(), timeline,
-                event.regionTime(), event.position()
-        );
         removeExpired(dimension, timeline, timelineTime);
     }
 
     public static void replayCrossing(String dimension, long regionTime, DisjunctionField region) {
         Map<String, ConcurrentMap<Long, List<RewindSoundEvent>>> dimensionEvents = events.get(dimension);
         if (dimensionEvents == null) {
-            TemporalDisjunctionMod.LOGGER.debug(
-                    "rewind_sound no_dimension_history region={} crossedTime={}",
-                    region.id, regionTime
-            );
             return;
         }
         List<RewindSoundEvent> crossed = new ArrayList<>();
@@ -145,13 +136,6 @@ public final class ServerSoundTimeline {
             crossed.addAll(List.copyOf(globalEvents.get(regionTime)));
         }
         if (crossed.isEmpty()) {
-            TemporalDisjunctionMod.LOGGER.debug(
-                    "rewind_sound no_events region={} crossedTime={} regionTimes={} globalTimes={}",
-                    region.id,
-                    regionTime,
-                    regionEvents == null ? Set.of() : regionEvents.keySet(),
-                    globalEvents == null ? Set.of() : globalEvents.keySet()
-            );
             return;
         }
 
@@ -175,10 +159,6 @@ public final class ServerSoundTimeline {
                 }
             }
             replayedEvents.increment();
-            TemporalDisjunctionMod.LOGGER.info(
-                    "rewind_sound replayed event={} sound={} region={} time={} packets={}",
-                    event.eventId(), event.soundEventId(), region.id, regionTime, replayPackets.sum()
-            );
         }
     }
 

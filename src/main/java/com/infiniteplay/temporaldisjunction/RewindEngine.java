@@ -130,9 +130,9 @@ public class RewindEngine {
             LRUMultiMap<MemoryBundle> map = entireMap.get(key);
             size += map.keyCount();
         }
-        for (String key : globalMap.keySet()) {
-            size += globalMap.get(key).keyCount();
-        }
+//        for (String key : globalMap.keySet()) {
+//            size += globalMap.get(key).keyCount();
+//        }
 
         return size;
     }

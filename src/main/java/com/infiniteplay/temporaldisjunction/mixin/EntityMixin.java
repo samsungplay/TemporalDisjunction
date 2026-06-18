@@ -119,6 +119,9 @@ public abstract class EntityMixin implements EntityEventAccessor {
     @Shadow
     public abstract void setPose(Pose pose);
 
+    @Shadow
+    public abstract int getRemainingFireTicks();
+
     @Override
     public void trackEntityEvents(@Nullable DisjunctionField region) {
         try {
@@ -438,6 +441,34 @@ public abstract class EntityMixin implements EntityEventAccessor {
         if (region != null && region.isRewind && !TemporalDisjunctionUnit.isEntityImmune((Entity) (Object) this)) {
             info.cancel();
         }
+    }
+
+    @Inject(at = @At("HEAD"), method = "setRemainingFireTicks")
+    private void temporaldisjunction$rememberFireTicks(int fireTicks, CallbackInfo info) {
+        if (this.level().isClientSide()) {
+            return;
+        }
+
+        Entity self = (Entity) (Object) this;
+        DisjunctionField region = getCurrentRegion();
+        if (!shouldRemember(region) || TemporalDisjunctionUnit.isEntityImmune(self)) {
+            return;
+        }
+
+        int previousFireTicks = this.getRemainingFireTicks();
+        if (previousFireTicks == fireTicks) {
+            return;
+        }
+
+        long time = region == null ? this.level().getGameTime() : region.time;
+        MemoryBundle memory = new MemoryBundle(
+                MemoryBundle.MemoryType.ENTITY_FIRE_TICKS,
+                this.getUUID(),
+                this.level().dimension(),
+                this.position(),
+                previousFireTicks
+        );
+        RewindEngine.remember(dimensionString(), time, memory);
     }
 
     @Inject(at = @At(value = "HEAD"), method = "setRemoved")
