@@ -1,29 +1,32 @@
 package com.infiniteplay.temporaldisjunction;
 
-import net.minecraft.client.sound.AudioStream;
-import net.minecraft.client.sound.OggAudioStream;
-import net.minecraft.client.sound.RepeatingAudioStream;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.sounds.AudioStream;
+import net.minecraft.client.sounds.JOrbisAudioStream;
+import net.minecraft.resources.Identifier;
 
 import java.io.*;
+import java.nio.ByteBuffer;
+import javax.sound.sampled.AudioFormat;
 
 public class OggStreamDurationExtractor {
 
 
-    private static float getDurationInternal(Identifier id, OggAudioStream stream) {
+    private static float getDurationInternal(Identifier id, JOrbisAudioStream stream) {
 
+        ByteBuffer buffer;
         try {
-            stream.readAll();
+            buffer = stream.readAll();
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
-        long granulepos = stream.field_51457;
-        if(granulepos == Long.MAX_VALUE) {
+        AudioFormat format = stream.getFormat();
+        int frameSize = format.getFrameSize();
+        float frameRate = format.getFrameRate();
+        if (frameSize <= 0 || frameRate <= 0.0F) {
             return -1;
         }
-        int sampleRate = stream.info.rate;
 
-        float duration = granulepos / (float) sampleRate;
+        float duration = buffer.limit() / (frameSize * frameRate);
 
         TemporalDisjunctionMod.soundDurationMap.put(id.toString(), duration);
 
@@ -34,14 +37,9 @@ public class OggStreamDurationExtractor {
         if (TemporalDisjunctionMod.soundDurationMap.containsKey(id.toString())) {
             return TemporalDisjunctionMod.soundDurationMap.get(id.toString());
         }
-        if (audioStream instanceof OggAudioStream) {
-            OggAudioStream stream = (OggAudioStream) audioStream;
+        if (audioStream instanceof JOrbisAudioStream) {
+            JOrbisAudioStream stream = (JOrbisAudioStream) audioStream;
             return getDurationInternal(id,stream);
-        } else if (audioStream instanceof RepeatingAudioStream) {
-            AudioStream delegate = ((RepeatingAudioStream) audioStream).delegate;
-            if (delegate instanceof OggAudioStream) {
-                return getDurationInternal(id,(OggAudioStream) delegate);
-            }
         }
 
         return -1;

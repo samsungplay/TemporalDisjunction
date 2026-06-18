@@ -1,22 +1,20 @@
 package com.infiniteplay.temporaldisjunction.mixin;
 
-
 import com.infiniteplay.temporaldisjunction.DisjunctionField;
-import com.infiniteplay.temporaldisjunction.FieldLightingProvider;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnit;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.SpawnReason;
-import net.minecraft.entity.mob.MobEntity;
-import net.minecraft.entity.mob.SlimeEntity;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.attribute.EnvironmentAttribute;
-import net.minecraft.world.attribute.EnvironmentAttributeAccess;
-import net.minecraft.world.attribute.WorldEnvironmentAttributeAccess;
+import net.minecraft.world.attribute.EnvironmentAttributeReader;
+import net.minecraft.world.attribute.EnvironmentAttributeSystem;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Slime;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -24,57 +22,72 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(SlimeEntity.class)
-public class SlimeEntityMixin extends MobEntity {
-    protected SlimeEntityMixin(EntityType<? extends MobEntity> entityType, World world) {
-        super(entityType, world);
-    }
+@Mixin(Slime.class)
+public abstract class SlimeEntityMixin extends Mob {
 
     @Unique
-    private static final ThreadLocal<WorldAccess> WORLD_ACCESS = new ThreadLocal<>();
+    private static final ThreadLocal<LevelAccessor> WORLD_ACCESS = new ThreadLocal<>();
+
+    protected SlimeEntityMixin(EntityType<? extends Mob> entityType, Level level) {
+        super(entityType, level);
+    }
+
+    @Inject(at = @At("HEAD"), method = "checkSlimeSpawnRules")
+    private static void onCanSpawn(
+            EntityType<Slime> type,
+            LevelAccessor level,
+            EntitySpawnReason spawnReason,
+            BlockPos pos,
+            RandomSource random,
+            CallbackInfoReturnable<Boolean> info
+    ) {
+        WORLD_ACCESS.set(level);
+    }
+
+    @Inject(at = @At("RETURN"), method = "checkSlimeSpawnRules")
+    private static void onCanSpawnEnd(
+            EntityType<Slime> type,
+            LevelAccessor level,
+            EntitySpawnReason spawnReason,
+            BlockPos pos,
+            RandomSource random,
+            CallbackInfoReturnable<Boolean> info
+    ) {
+        WORLD_ACCESS.remove();
+    }
 
     @Redirect(
-            method = "canSpawn",
+            method = "checkSlimeSpawnRules",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/attribute/EnvironmentAttributeAccess;getAttributeValue(Lnet/minecraft/world/attribute/EnvironmentAttribute;Lnet/minecraft/util/math/BlockPos;)Ljava/lang/Object;"
+                    target = "Lnet/minecraft/world/attribute/EnvironmentAttributeReader;getValue(Lnet/minecraft/world/attribute/EnvironmentAttribute;Lnet/minecraft/core/BlockPos;)Ljava/lang/Object;"
             )
     )
     private static Object modifyEnvironmentAttributeValue(
-            EnvironmentAttributeAccess access,
+            EnvironmentAttributeReader access,
             EnvironmentAttribute<?> attribute,
             BlockPos pos
     ) {
-        WorldAccess worldAccess = WORLD_ACCESS.get();
-        if (!(worldAccess instanceof World world) || world.isClient()) {
-            return access.getAttributeValue(attribute, pos);
+        LevelAccessor levelAccess = WORLD_ACCESS.get();
+        if (!(levelAccess instanceof Level level) || level.isClientSide()) {
+            return access.getValue(attribute, pos);
         }
 
         DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(
-                new Vec3d(pos.getX(), pos.getY(), pos.getZ()),
-                world.getRegistryKey().getValue().toString()
+                Vec3.atLowerCornerOf(pos),
+                level.dimension().identifier().toString()
         );
         if (region == null) {
-            return access.getAttributeValue(attribute, pos);
+            return access.getValue(attribute, pos);
         }
 
-        long regionTime = region.timeOfDay % 24000L;
-        if (world instanceof ServerWorld serverWorld) {
-            return FieldLightingProvider.buildEnvironmentAccess(serverWorld, regionTime, region).getAttributeValue(attribute, pos);
+        if (level instanceof ServerLevel serverLevel) {
+            long regionTime = region.timeOfDay % 24000L;
+            EnvironmentAttributeSystem.Builder builder = EnvironmentAttributeSystem.builder().addDefaultLayers(serverLevel);
+            serverLevel.dimensionType().timelines().forEach(timeline -> builder.addTimelineLayer(timeline, clock -> regionTime));
+            return builder.build().getValue(attribute, pos);
         }
-        return access.getAttributeValue(attribute, pos);
+
+        return access.getValue(attribute, pos);
     }
-
-    @Inject(at = @At(value = "HEAD"), method = "canSpawn")
-    private static void onCanSpawn(EntityType<SlimeEntity> type, WorldAccess world, SpawnReason spawnReason, BlockPos pos, Random random, CallbackInfoReturnable<Boolean> info) {
-        WORLD_ACCESS.set(world);
-
-    }
-
-    @Inject(at = @At(value = "RETURN"), method = "canSpawn")
-    private static void onCanSpawnEnd(EntityType<SlimeEntity> type, WorldAccess world, SpawnReason spawnReason, BlockPos pos, Random random, CallbackInfoReturnable<Boolean> info) {
-        WORLD_ACCESS.remove();
-
-    }
-
 }

@@ -1,13 +1,18 @@
 package com.infiniteplay.temporaldisjunction;
 
-import net.minecraft.entity.data.TrackedData;
+import net.minecraft.network.syncher.EntityDataAccessor;
 
 public interface LivingEntityAccessor {
 
     void setRewindDeathTime(int rewindDeathTime);
     int getRewindDeathTime();
 
+    void setRewindReviveTicks(int rewindReviveTicks);
+    int getRewindReviveTicks();
+
+    void rewindStatusEffectDurations(long rewindStep);
+
     boolean hasTemporalInsulation();
 
-    TrackedData<Boolean> getTemporalInsulationTrackedDataKey();
+    EntityDataAccessor<Boolean> getTemporalInsulationTrackedDataKey();
 }

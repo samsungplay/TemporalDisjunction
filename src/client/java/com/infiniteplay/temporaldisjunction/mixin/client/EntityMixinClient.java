@@ -3,10 +3,10 @@ package com.infiniteplay.temporaldisjunction.mixin.client;
 import com.infiniteplay.temporaldisjunction.DisjunctionField;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnit;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnitClient;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.MovementType;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -19,37 +19,37 @@ import org.spongepowered.asm.mixin.Unique;
 public abstract class EntityMixinClient {
 
     @Shadow
-    public abstract Vec3d getEntityPos();
+    public abstract Vec3 position();
 
     @Inject(at = @At(value = "HEAD"), method = "move", cancellable = true)
-    private void onMove(MovementType type, Vec3d movement, CallbackInfo info) {
-        DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(this.getEntityPos());
+    private void onMove(MoverType type, Vec3 movement, CallbackInfo info) {
+        DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(this.position());
 
         if (region != null && region.isRewind && !TemporalDisjunctionUnit.isEntityImmune((Entity) (Object) this)) {
             info.cancel();
         }
     }
 
-    @ModifyVariable(method = "changeLookDirection", at = @At("HEAD"), ordinal = 0, argsOnly = true)
+    @ModifyVariable(method = "turn", at = @At("HEAD"), ordinal = 0, argsOnly = true)
     private double modifyLookDeltaX(double value) {
         return scaleLookDelta(value);
     }
 
-    @ModifyVariable(method = "changeLookDirection", at = @At("HEAD"), ordinal = 1, argsOnly = true)
+    @ModifyVariable(method = "turn", at = @At("HEAD"), ordinal = 1, argsOnly = true)
     private double modifyLookDeltaY(double value) {
         return scaleLookDelta(value);
     }
 
     @Unique
     private double scaleLookDelta(double value) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null || client.player == null || (Object) this != client.player) {
             return value;
         }
         if (TemporalDisjunctionUnitClient.isPlayerImmune(client.player)) {
             return value;
         }
-        DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(this.getEntityPos());
+        DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(this.position());
         if (region == null || region.isRewind) {
             return value;
         }

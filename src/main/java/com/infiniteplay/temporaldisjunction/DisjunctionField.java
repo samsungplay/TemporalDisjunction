@@ -1,29 +1,39 @@
 package com.infiniteplay.temporaldisjunction;
 
-import com.infiniteplay.temporaldisjunction.mixin.IServerWorld;
-import com.infiniteplay.temporaldisjunction.mixin.IWorld;
-import com.infiniteplay.temporaldisjunction.mixin.IWorldTickScheduler;
-import net.minecraft.block.Block;
-import net.minecraft.entity.Entity;
-import net.minecraft.fluid.Fluid;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.s2c.play.GameStateChangeS2CPacket;
-import net.minecraft.server.network.ServerPlayNetworkHandler;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Pair;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
-import net.minecraft.world.border.WorldBorder;
-import net.minecraft.world.dimension.DimensionType;
-import net.minecraft.world.level.ServerWorldProperties;
-import net.minecraft.world.tick.ChunkTickScheduler;
-import net.minecraft.world.tick.OrderedTick;
+import com.infiniteplay.temporaldisjunction.mixin.ILevelTicks;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.BasePressurePlateBlock;
+import net.minecraft.world.level.block.ButtonBlock;
+import net.minecraft.world.level.block.TripWireBlock;
+import net.minecraft.world.level.block.TripWireHookBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.saveddata.WeatherData;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.ticks.LevelChunkTicks;
+import net.minecraft.world.ticks.LevelTicks;
+import net.minecraft.world.ticks.ScheduledTick;
+import net.minecraft.world.ticks.TickPriority;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class DisjunctionField {
@@ -31,18 +41,17 @@ public class DisjunctionField {
     public boolean isRegionTimeUpdated;
     public String id;
     public boolean expanding;
-    private Vec3d lowerBounds;
-    private Vec3d upperBounds;
+    private Vec3 lowerBounds;
+    private Vec3 upperBounds;
     private float timeMultiplier;
 
     public int renderCalls;
     public float pausedTickDelta;
 
     public long time;
-
     public long timeOfDay;
 
-    public Box box;
+    public AABB box;
 
     public float rainGradientPrev, rainGradient, thunderGradientPrev, thunderGradient;
 
@@ -56,7 +65,7 @@ public class DisjunctionField {
 
     public boolean isClient = false;
 
-    public List<Vec3d> hollowCube, hollowOutlineCube;
+    public List<Vec3> hollowCube, hollowOutlineCube;
 
     public boolean shouldShowBoundingBox = true;
 
@@ -66,67 +75,264 @@ public class DisjunctionField {
 
     float epsilon = 0.000000001f;
 
-    private Map<String, Pair<Long, OrderedTick>> orderedTickMap = new ConcurrentHashMap<>();
-
+    private final Map<String, SavedScheduledTick> orderedTickMap = new ConcurrentHashMap<>();
+    private final Map<Long, List<ScheduledTickSnapshot>> scheduledTickSnapshots = new ConcurrentHashMap<>();
+    private final Set<BlockPos> currentRewindFrontier = ConcurrentHashMap.newKeySet();
+    private Set<BlockPos> latestRewindFrontier = ConcurrentHashMap.newKeySet();
+    private boolean orderedTicksSuppressedForRewind = false;
 
     public boolean deleteOnExit = false;
-    public World world;
+    public Level world;
 
-    public void adjustOrderedTicks(ServerWorld world, float newTimeMultiplier) {
-        world.getServer().submit(() -> {
-            for (Pair<Long, OrderedTick> pair : orderedTickMap.values()) {
-                long originalDelay = pair.getLeft();
-                OrderedTick tick = pair.getRight();
-                long delay = newTimeMultiplier <= 0 ? 1000000 : (int) (originalDelay / newTimeMultiplier);
-
-                long chunkPos = ChunkPos.toLong(tick.pos());
-                if (tick.type() instanceof Block) {
-                    ChunkTickScheduler<Block> blockChunkTickScheduler = (ChunkTickScheduler<Block>) ((IWorldTickScheduler) world.getBlockTickScheduler()).getChunkTickSchedulers().get(chunkPos);
-                    blockChunkTickScheduler.removeTicksIf(blockOrderedTick -> tick.pos().equals(blockOrderedTick.pos()));
-                    blockChunkTickScheduler.scheduleTick(new OrderedTick<Block>((Block) tick.type(), tick.pos(), world.getTime() + delay, tick.priority(), tick.subTickOrder()));
-                } else if (tick.type() instanceof Fluid) {
-                    ChunkTickScheduler<Fluid> fluidChunkTickScheduler = (ChunkTickScheduler<Fluid>) ((IWorldTickScheduler) world.getFluidTickScheduler()).getChunkTickSchedulers().get(chunkPos);
-                    fluidChunkTickScheduler.removeTicksIf(fluidOrderedTick -> tick.pos().equals(fluidOrderedTick.pos()));
-                    fluidChunkTickScheduler.scheduleTick(new OrderedTick<Fluid>((Fluid) tick.type(), tick.pos(), world.getTime() + delay, tick.priority(), tick.subTickOrder()));
-                }
-
-                orderedTickMap.remove(tick.pos().toShortString());
+    public void adjustOrderedTicks(ServerLevel world, float newTimeMultiplier, boolean keepTracking) {
+        Runnable task = () -> {
+            if (newTimeMultiplier <= 0) {
+                snapshotScheduledTicks(world);
+                clearScheduledTicks(world);
+                orderedTickMap.clear();
+                orderedTicksSuppressedForRewind = true;
+                return;
             }
-        });
 
+            for (SavedScheduledTick savedTick : List.copyOf(orderedTickMap.values())) {
+                long originalDelay = savedTick.originalDelay();
+                ScheduledTick<?> tick = savedTick.tick();
+                long elapsedTicks = Math.max(0L, world.getGameTime() - savedTick.scheduledAt());
+                double elapsedRegionTicks = savedTick.timeMultiplier() <= 0
+                        ? 0.0
+                        : elapsedTicks * savedTick.timeMultiplier();
+                double remainingRegionTicks = Math.max(0.0, originalDelay - elapsedRegionTicks);
+                long delay = newTimeMultiplier <= 0
+                        ? 1_000_000L
+                        : Math.max(1L, (long) Math.ceil(remainingRegionTicks / newTimeMultiplier));
+                BoundingBox tickPos = new BoundingBox(tick.pos());
+                orderedTickMap.remove(orderedTickKey(tick.pos(), tick.type()));
+
+                if (tick.type() instanceof Block block) {
+                    world.getBlockTicks().clearArea(tickPos);
+                    ScheduledTick<Block> adjustedTick = new ScheduledTick<>(block, tick.pos(), world.getGameTime() + delay, tick.priority(), tick.subTickOrder());
+                    world.getBlockTicks().schedule(adjustedTick);
+                    if (keepTracking) {
+                        saveOrderedTick(originalDelay, world.getGameTime(), newTimeMultiplier, adjustedTick);
+                    }
+                } else if (tick.type() instanceof Fluid fluid) {
+                    world.getFluidTicks().clearArea(tickPos);
+                    ScheduledTick<Fluid> adjustedTick = new ScheduledTick<>(fluid, tick.pos(), world.getGameTime() + delay, tick.priority(), tick.subTickOrder());
+                    world.getFluidTicks().schedule(adjustedTick);
+                    if (keepTracking) {
+                        saveOrderedTick(originalDelay, world.getGameTime(), newTimeMultiplier, adjustedTick);
+                    }
+                }
+            }
+            if (orderedTicksSuppressedForRewind) {
+                restoreScheduledTickSnapshot(world, newTimeMultiplier);
+                orderedTicksSuppressedForRewind = false;
+            }
+            wakeRewoundBlockChanges(world);
+        };
+        if (world.getServer().isSameThread()) {
+            task.run();
+        } else {
+            world.getServer().submit(task);
+        }
     }
 
-    public void saveOrderedTick(long originalDelay, OrderedTick tick) {
-        orderedTickMap.put(tick.pos().toShortString(), new Pair<>(originalDelay, tick));
+    public void clearScheduledTicks(ServerLevel world) {
+        int minX = Mth.floor(lowerBounds.x);
+        int minY = Mth.floor(lowerBounds.y);
+        int minZ = Mth.floor(lowerBounds.z);
+        int maxX = Mth.ceil(upperBounds.x) - 1;
+        int maxY = Mth.ceil(upperBounds.y) - 1;
+        int maxZ = Mth.ceil(upperBounds.z) - 1;
+        if (maxX < minX || maxY < minY || maxZ < minZ) {
+            return;
+        }
+
+        BoundingBox area = new BoundingBox(
+                minX,
+                minY,
+                minZ,
+                maxX,
+                maxY,
+                maxZ
+        );
+        world.getBlockTicks().clearArea(area);
+        world.getFluidTicks().clearArea(area);
+        world.clearBlockEvents(area);
+    }
+
+    public void snapshotScheduledTicks(ServerLevel world) {
+        List<ScheduledTickSnapshot> snapshots = new ArrayList<>();
+        snapshotScheduledTicks(world.getBlockTicks(), world.getGameTime(), false, snapshots);
+        snapshotScheduledTicks(world.getFluidTicks(), world.getGameTime(), true, snapshots);
+        scheduledTickSnapshots.put(time, snapshots);
+        pruneScheduledTickSnapshots();
+    }
+
+    public void beginRewindStep() {
+        currentRewindFrontier.clear();
+    }
+
+    public void markRewoundBlockChanged(BlockPos pos) {
+        currentRewindFrontier.add(pos.immutable());
+    }
+
+    public void endRewindStep() {
+        if (!currentRewindFrontier.isEmpty()) {
+            latestRewindFrontier = ConcurrentHashMap.newKeySet();
+            latestRewindFrontier.addAll(currentRewindFrontier);
+        }
+        currentRewindFrontier.clear();
+    }
+
+    private <T> void snapshotScheduledTicks(LevelTicks<T> ticks, long gameTime, boolean fluid, List<ScheduledTickSnapshot> snapshots) {
+        ILevelTicks<T> access = (ILevelTicks<T>) ticks;
+        for (LevelChunkTicks<T> container : access.temporaldisjunction$getAllContainers().values()) {
+            container.getAll()
+                    .filter(tick -> contains(tick.pos()))
+                    .forEach(tick -> snapshots.add(new ScheduledTickSnapshot(
+                            fluid,
+                            tick.type(),
+                            tick.pos().immutable(),
+                            Math.max(1L, (long) Math.ceil(Math.max(1L, tick.triggerTick() - gameTime) * Math.max(epsilon, getTimeMultiplier()))),
+                            tick.priority(),
+                            tick.subTickOrder()
+                    )));
+        }
+    }
+
+    private void pruneScheduledTickSnapshots() {
+        if (RewindEngine.maxSaveTime < 0) {
+            return;
+        }
+        long minTime = time - RewindEngine.maxSaveTime;
+        scheduledTickSnapshots.keySet().removeIf(snapshotTime -> snapshotTime < minTime);
+    }
+
+    private void restoreScheduledTickSnapshot(ServerLevel world, float newTimeMultiplier) {
+        List<ScheduledTickSnapshot> snapshots = scheduledTickSnapshots.get(snapshotTimeFor(time));
+        if (snapshots == null) {
+            snapshots = List.of();
+        }
+
+        clearScheduledTicks(world);
+        for (ScheduledTickSnapshot snapshot : snapshots) {
+            long delay = Math.max(1L, (long) Math.ceil(snapshot.remainingRegionTicks() / newTimeMultiplier));
+            long triggerTick = world.getGameTime() + delay;
+
+            if (snapshot.fluid()) {
+                Fluid fluid = (Fluid) snapshot.type();
+                world.getFluidTicks().schedule(new ScheduledTick<>(
+                        fluid,
+                        snapshot.pos(),
+                        triggerTick,
+                        snapshot.priority(),
+                        snapshot.subTickOrder()
+                ));
+            } else {
+                Block block = (Block) snapshot.type();
+                world.getBlockTicks().schedule(new ScheduledTick<>(
+                        block,
+                        snapshot.pos(),
+                        triggerTick,
+                        snapshot.priority(),
+                        snapshot.subTickOrder()
+                ));
+            }
+        }
+    }
+
+    private long snapshotTimeFor(long targetTime) {
+        long snapshotTime = Long.MIN_VALUE;
+        for (long candidate : scheduledTickSnapshots.keySet()) {
+            if (candidate <= targetTime && candidate > snapshotTime) {
+                snapshotTime = candidate;
+            }
+        }
+        return snapshotTime == Long.MIN_VALUE ? targetTime : snapshotTime;
+    }
+
+    private void wakeRewoundBlockChanges(ServerLevel world) {
+        if (latestRewindFrontier.isEmpty()) {
+            return;
+        }
+
+        Set<BlockPos> refreshPositions = new HashSet<>();
+        latestRewindFrontier.forEach(pos -> {
+            refreshPositions.add(pos);
+            refreshPositions.add(pos.north());
+            refreshPositions.add(pos.south());
+            refreshPositions.add(pos.east());
+            refreshPositions.add(pos.west());
+            refreshPositions.add(pos.above());
+            refreshPositions.add(pos.below());
+        });
+        latestRewindFrontier.clear();
+
+        refreshPositions.stream()
+                .sorted(DisjunctionField::compareBlockPos)
+                .forEach(pos -> {
+                    BlockState state = world.getBlockState(pos);
+                    Block block = state.getBlock();
+                    scheduleTimedSignalRecheck(world, pos, state, block);
+                    world.updateNeighborsAt(pos, block, null);
+                    world.updateNeighbourForOutputSignal(pos, block);
+                });
+    }
+
+    private void scheduleTimedSignalRecheck(ServerLevel world, BlockPos pos, BlockState state, Block block) {
+        if (!isTimedSignalBlock(block)) {
+            return;
+        }
+
+        if (!state.hasProperty(BlockStateProperties.POWERED) || !state.getValue(BlockStateProperties.POWERED)) {
+            return;
+        }
+
+        world.scheduleTick(pos, block, 1);
+    }
+
+    private boolean isTimedSignalBlock(Block block) {
+        return block instanceof BasePressurePlateBlock
+                || block instanceof ButtonBlock
+                || block instanceof TripWireBlock
+                || block instanceof TripWireHookBlock;
+    }
+
+    public void saveOrderedTick(long originalDelay, long scheduledAt, float timeMultiplier, ScheduledTick<?> tick) {
+        orderedTickMap.put(orderedTickKey(tick.pos(), tick.type()), new SavedScheduledTick(originalDelay, scheduledAt, timeMultiplier, tick));
+    }
+
+    private static int compareBlockPos(BlockPos left, BlockPos right) {
+        int x = Integer.compare(left.getX(), right.getX());
+        if (x != 0) {
+            return x;
+        }
+        int y = Integer.compare(left.getY(), right.getY());
+        if (y != 0) {
+            return y;
+        }
+        return Integer.compare(left.getZ(), right.getZ());
     }
 
     public boolean isDay(DimensionType dimensionType) {
-
         return !dimensionType.hasFixedTime() && FieldLightingProvider.calcAmbientDarkness(this) < 4;
     }
 
-
-    public DisjunctionField(Vec3d lowerBounds, Vec3d upperBounds, float timeMultiplier, String dimension, boolean isClient) {
+    public DisjunctionField(Vec3 lowerBounds, Vec3 upperBounds, float timeMultiplier, String dimension, boolean isClient) {
         this.lowerBounds = lowerBounds;
         this.upperBounds = upperBounds;
         this.timeMultiplier = timeMultiplier;
         if (this.timeMultiplier == 0) {
             this.timeMultiplier = timeMultiplier + epsilon;
         }
-        this.box = new Box(lowerBounds.x, lowerBounds.y, lowerBounds.z, upperBounds.x, upperBounds.y, upperBounds.z);
-
+        this.box = new AABB(lowerBounds.x, lowerBounds.y, lowerBounds.z, upperBounds.x, upperBounds.y, upperBounds.z);
         this.dimension = dimension;
-
-
-//        this.hollowCube = ExampleMod.getHollowCube(lowerBounds,upperBounds);
-//
-//        this.hollowOutlineCube = ExampleMod.getHollowOutlineCube(lowerBounds,upperBounds,0.25f);
-
-
+        this.isClient = isClient;
     }
 
     public float getRainGradient(float delta) {
-        return MathHelper.lerp(delta, this.rainGradientPrev, this.rainGradient);
+        return Mth.lerp(delta, this.rainGradientPrev, this.rainGradient);
     }
 
     public void setRainGradient(float rainGradient) {
@@ -139,7 +345,7 @@ public class DisjunctionField {
     }
 
     public float getThunderGradient(float delta) {
-        return MathHelper.lerp(delta, this.thunderGradientPrev, this.thunderGradient) * this.getRainGradient(delta);
+        return Mth.lerp(delta, this.thunderGradientPrev, this.thunderGradient) * this.getRainGradient(delta);
     }
 
     public boolean isRaining(DimensionType dimensionType) {
@@ -150,52 +356,127 @@ public class DisjunctionField {
         return canHaveWeather(dimensionType) && getThunderGradient(1.0f) > 0.9;
     }
 
-
-    private float lastValue = 0;
-
-    public void sendPackets(Packet<?> packet, ServerWorld world) {
-
-        if (!isRewind && packet instanceof GameStateChangeS2CPacket && (((GameStateChangeS2CPacket) packet).getReason() == GameStateChangeS2CPacket.RAIN_GRADIENT_CHANGED || ((GameStateChangeS2CPacket) packet).getReason() == GameStateChangeS2CPacket.RAIN_STARTED || ((GameStateChangeS2CPacket) packet).getReason() == GameStateChangeS2CPacket.RAIN_STOPPED || ((GameStateChangeS2CPacket) packet).getReason() == GameStateChangeS2CPacket.THUNDER_GRADIENT_CHANGED)) {
-            long time = this.time;
-            if (lastValue != 1.0 || ((GameStateChangeS2CPacket) packet).getValue() != 1.0) {
-                MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.GAME_STATE_UPDATE, world.getRegistryKey(), ((GameStateChangeS2CPacket) packet), clearWeatherTime, rainTime, thunderTime, id);
-                RewindEngine.remember(world.getRegistryKey().getValue().toString(), time, memory);
-                TemporalDisjunctionMod.LOGGER.info("Captured weather ticks memory for region " + id);
+    public void sendPackets(Packet<?> packet, ServerLevel world) {
+        for (ServerPlayer player : world.players()) {
+            if (contains(player.position())) {
+                player.connection.send(packet);
             }
-            lastValue = ((GameStateChangeS2CPacket) packet).getValue();
+        }
+    }
+
+    public void rememberWeather(ServerLevel world) {
+        if (isRewind) {
+            return;
         }
 
-        for (ServerPlayerEntity player : world.getPlayers()) {
+        rememberWeather(
+                world,
+                time,
+                id,
+                clearWeatherTime,
+                rainTime,
+                thunderTime,
+                isRaining,
+                isThundering,
+                rainGradientPrev,
+                rainGradient,
+                thunderGradientPrev,
+                thunderGradient
+        );
+    }
 
-            if (contains(player.getEntityPos()))
-                player.networkHandler.sendPacket(packet);
+    public static void rememberGlobalWeather(ServerLevel world) {
+        WeatherData weather = world.getWeatherData();
+        rememberWeather(
+                world,
+                world.getGameTime(),
+                null,
+                weather.getClearWeatherTime(),
+                weather.getRainTime(),
+                weather.getThunderTime(),
+                weather.isRaining(),
+                weather.isThundering(),
+                world.getRainLevel(0.0F),
+                world.getRainLevel(1.0F),
+                world.getThunderLevel(0.0F),
+                world.getThunderLevel(1.0F)
+        );
+    }
 
+    public static void rememberGlobalTime(ServerLevel world, long timeOfDay) {
+        MemoryBundle memory = new MemoryBundle(
+                MemoryBundle.MemoryType.TIME_SKIP,
+                world.dimension(),
+                timeOfDay,
+                null
+        );
+        RewindEngine.rememberGlobal(world.dimension().identifier().toString(), world.getGameTime(), memory);
+    }
+
+    private static void rememberWeather(
+            ServerLevel world,
+            long time,
+            String regionId,
+            int clearWeatherTime,
+            int rainTime,
+            int thunderTime,
+            boolean isRaining,
+            boolean isThundering,
+            float rainGradientPrev,
+            float rainGradient,
+            float thunderGradientPrev,
+            float thunderGradient
+    ) {
+        MemoryBundle memory = new MemoryBundle(
+                MemoryBundle.MemoryType.WEATHER_UPDATE,
+                world.dimension(),
+                regionId,
+                clearWeatherTime,
+                rainTime,
+                thunderTime,
+                isRaining,
+                isThundering,
+                rainGradientPrev,
+                rainGradient,
+                thunderGradientPrev,
+                thunderGradient
+        );
+        if (regionId == null) {
+            RewindEngine.rememberGlobal(world.dimension().identifier().toString(), time, memory);
+        } else {
+            RewindEngine.remember(world.dimension().identifier().toString(), time, memory);
         }
+    }
 
-
+    public void syncWeatherToPlayers(ServerLevel world) {
+        sendPackets(new ClientboundGameEventPacket(
+                isRaining ? ClientboundGameEventPacket.START_RAINING : ClientboundGameEventPacket.STOP_RAINING,
+                0.0F
+        ), world);
+        sendPackets(new ClientboundGameEventPacket(ClientboundGameEventPacket.RAIN_LEVEL_CHANGE, rainGradient), world);
+        sendPackets(new ClientboundGameEventPacket(ClientboundGameEventPacket.THUNDER_LEVEL_CHANGE, thunderGradient), world);
     }
 
     public boolean equals(DisjunctionField other) {
         return this.box.equals(other.box);
     }
 
-
-    public Vec3d getLowerBounds() {
+    public Vec3 getLowerBounds() {
         return lowerBounds;
     }
 
-    public void setLowerBounds(Vec3d lowerBounds) {
+    public void setLowerBounds(Vec3 lowerBounds) {
         this.lowerBounds = lowerBounds;
-        this.box = new Box(lowerBounds.x, lowerBounds.y, lowerBounds.z, upperBounds.x, upperBounds.y, upperBounds.z);
+        this.box = new AABB(lowerBounds.x, lowerBounds.y, lowerBounds.z, upperBounds.x, upperBounds.y, upperBounds.z);
     }
 
-    public Vec3d getUpperBounds() {
+    public Vec3 getUpperBounds() {
         return upperBounds;
     }
 
-    public void setUpperBounds(Vec3d upperBounds) {
+    public void setUpperBounds(Vec3 upperBounds) {
         this.upperBounds = upperBounds;
-        this.box = new Box(lowerBounds.x, lowerBounds.y, lowerBounds.z, upperBounds.x, upperBounds.y, upperBounds.z);
+        this.box = new AABB(lowerBounds.x, lowerBounds.y, lowerBounds.z, upperBounds.x, upperBounds.y, upperBounds.z);
     }
 
     public float getTimeMultiplier() {
@@ -210,14 +491,16 @@ public class DisjunctionField {
         this.timeMultiplier = timeMultiplier;
     }
 
-    public boolean contains(Vec3d position) {
-
+    public boolean contains(Vec3 position) {
         return box.contains(position);
     }
 
-    public boolean containsIgnoreY(Vec3d position) {
+    public boolean contains(BlockPos position) {
+        return box.contains(Vec3.atLowerCornerOf(position));
+    }
 
-        Box box2 = new Box(lowerBounds.x, -1000000, lowerBounds.z, upperBounds.x, 1000000, upperBounds.z);
+    public boolean containsIgnoreY(Vec3 position) {
+        AABB box2 = new AABB(lowerBounds.x, -1_000_000, lowerBounds.z, upperBounds.x, 1_000_000, upperBounds.z);
         return box2.contains(position);
     }
 
@@ -228,55 +511,53 @@ public class DisjunctionField {
     }
 
     public void rewindTick() {
-
-
         if (shouldRewindTick()) {
-
             RewindEngine.load(dimension, time, this);
-
         }
-
     }
-
 
     public void onEnterRegion(Entity entity) {
+        if (entity instanceof ServerPlayer player) {
+            ServerGamePacketListenerImpl connection = player.connection;
+            if (!isRaining && !isThundering) {
+                connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.STOP_RAINING, 0.0F));
+            } else {
+                connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.START_RAINING, 0.0F));
+            }
 
-
-        if (entity instanceof ServerPlayerEntity) {
-            ServerPlayNetworkHandler networkHandler = ((ServerPlayerEntity) entity).networkHandler;
-            if (!isRaining && !isThundering)
-                networkHandler.sendPacket(new GameStateChangeS2CPacket(GameStateChangeS2CPacket.RAIN_STOPPED, 0.0F));
-            else
-                networkHandler.sendPacket(new GameStateChangeS2CPacket(GameStateChangeS2CPacket.RAIN_STARTED, 0.0F));
-
-            networkHandler.sendPacket(new GameStateChangeS2CPacket(GameStateChangeS2CPacket.RAIN_GRADIENT_CHANGED, rainGradient));
-            networkHandler.sendPacket(new GameStateChangeS2CPacket(GameStateChangeS2CPacket.THUNDER_GRADIENT_CHANGED, thunderGradient));
-
+            connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.RAIN_LEVEL_CHANGE, rainGradient));
+            connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.THUNDER_LEVEL_CHANGE, thunderGradient));
         }
-
     }
 
-    public void onLeaveRegion(Entity entity1) {
-        if (entity1 instanceof ServerPlayerEntity) {
-            ServerPlayerEntity player = (ServerPlayerEntity) entity1;
-            boolean isRaining = player.getEntityWorld().isRaining();
-            boolean isThundering = player.getEntityWorld().isThundering();
+    public void onLeaveRegion(Entity entity) {
+        if (entity instanceof ServerPlayer player) {
+            Level level = player.level();
+            boolean isRaining = level.isRaining();
+            boolean isThundering = level.isThundering();
 
+            if (!isRaining && !isThundering) {
+                player.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.STOP_RAINING, 0.0F));
+            } else {
+                player.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.START_RAINING, 0.0F));
+            }
 
-            if (!isRaining && !isThundering)
-                player.networkHandler.sendPacket(new GameStateChangeS2CPacket(GameStateChangeS2CPacket.RAIN_STOPPED, 0.0F));
-            else
-                player.networkHandler.sendPacket(new GameStateChangeS2CPacket(GameStateChangeS2CPacket.RAIN_STARTED, 0.0F));
-
-
-            player.networkHandler.sendPacket(new GameStateChangeS2CPacket(GameStateChangeS2CPacket.RAIN_GRADIENT_CHANGED, ((IWorld) player.getEntityWorld()).getRainGradient()));
-            player.networkHandler.sendPacket(new GameStateChangeS2CPacket(GameStateChangeS2CPacket.THUNDER_GRADIENT_CHANGED, ((IWorld) player.getEntityWorld()).getThunderGradient()));
-
+            player.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.RAIN_LEVEL_CHANGE, level.getRainLevel(1.0F)));
+            player.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.THUNDER_LEVEL_CHANGE, level.getThunderLevel(1.0F)));
         }
-
-
     }
 
+    public void removeOrderedTick(BlockPos pos, Object type) {
+        orderedTickMap.remove(orderedTickKey(pos, type));
+    }
 
+    private String orderedTickKey(BlockPos pos, Object type) {
+        return pos.toShortString() + "@" + System.identityHashCode(type);
+    }
+
+    private record SavedScheduledTick(long originalDelay, long scheduledAt, float timeMultiplier, ScheduledTick<?> tick) {
+    }
+
+    private record ScheduledTickSnapshot(boolean fluid, Object type, BlockPos pos, long remainingRegionTicks, TickPriority priority, long subTickOrder) {
+    }
 }
-

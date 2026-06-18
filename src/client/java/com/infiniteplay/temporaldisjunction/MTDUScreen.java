@@ -1,24 +1,24 @@
 package com.infiniteplay.temporaldisjunction;
 
 import com.infiniteplay.temporaldisjunction.packets.MTDUSyncC2SPacket;
+import io.netty.buffer.Unpooled;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.CyclingButtonWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.client.input.KeyInput;
-import net.minecraft.item.ItemStack;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.screen.ScreenTexts;
-import net.minecraft.text.Text;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3i;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Vec3i;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -26,25 +26,36 @@ import java.util.Locale;
 
 @Environment(EnvType.CLIENT)
 public class MTDUScreen extends Screen {
-
-    BlockMirror mirror;
-    BlockRotation rotation;
-    boolean showBoundingBox;
-    CyclingButtonWidget<BlockMirror> buttonMirror;
-    CyclingButtonWidget<Boolean> buttonShowBoundingBox;
-    ButtonWidget buttonRotate0,  buttonRotate90, buttonRotate180,  buttonRotate270;
-    TextFieldWidget inputTimeMultiplier, inputPosX, inputPosY, inputPosZ, inputSizeX, inputSizeY, inputSizeZ, inputIntegrity;
-    DecimalFormat decimalFormat;
-    float minTimeMultiplier, maxTimeMultiplier, timeMultiplier, maxFieldSize;
-    BlockPos offset;
-    BlockPos size;
-    int slot;
-    ItemStack stack;
+    private Mirror mirror;
+    private Rotation rotation;
+    private boolean showBoundingBox;
+    private CycleButton<Mirror> buttonMirror;
+    private CycleButton<Boolean> buttonShowBoundingBox;
+    private Button buttonRotate0;
+    private Button buttonRotate90;
+    private Button buttonRotate180;
+    private Button buttonRotate270;
+    private EditBox inputTimeMultiplier;
+    private EditBox inputPosX;
+    private EditBox inputPosY;
+    private EditBox inputPosZ;
+    private EditBox inputSizeX;
+    private EditBox inputSizeY;
+    private EditBox inputSizeZ;
+    private final DecimalFormat decimalFormat;
+    private final float minTimeMultiplier;
+    private final float maxTimeMultiplier;
+    private float timeMultiplier;
+    private final float maxFieldSize;
+    private BlockPos offset;
+    private BlockPos size;
+    private final int slot;
+    private final ItemStack stack;
 
     public MTDUScreen(int slot, float minTimeMultiplier, float maxTimeMultiplier, float timeMultiplier,
-                      float maxFieldSize, BlockMirror mirror, BlockRotation rotation, boolean showBoundingBox,
+                      float maxFieldSize, Mirror mirror, Rotation rotation, boolean showBoundingBox,
                       BlockPos size, BlockPos offset, ItemStack stack) {
-        super(Text.translatable("screen.temporaldisjunction.mtdu"));
+        super(Component.translatable("screen.temporaldisjunction.mtdu"));
         this.decimalFormat = new DecimalFormat("0.0###");
         this.decimalFormat.setDecimalFormatSymbols(DecimalFormatSymbols.getInstance(Locale.ROOT));
         this.minTimeMultiplier = minTimeMultiplier;
@@ -60,102 +71,62 @@ public class MTDUScreen extends Screen {
         this.stack = stack;
     }
 
-
-
     @Override
-    public boolean keyPressed(KeyInput input) {
+    public boolean keyPressed(KeyEvent input) {
         if (super.keyPressed(input)) {
             return true;
-        } else if (input.getKeycode() != 257 && input.getKeycode() != 335) {
-            return false;
-        } else {
+        }
+        if (input.key() == 257 || input.key() == 335) {
             this.done();
             return true;
         }
+        return false;
     }
 
-
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        context.drawCenteredTextWithShadow(textRenderer, this.title, this.width/2,10,-1);
-        context.drawTextWithShadow(textRenderer, Text.translatable("screen.temporaldisjunction.time_multiplier_label", minTimeMultiplier, maxTimeMultiplier), this.width/2 - 153, 30, -1);
-        this.inputTimeMultiplier.setEditable(true);
-        this.inputTimeMultiplier.render(context, mouseX, mouseY, delta);
-        context.drawTextWithShadow(textRenderer, Text.translatable("screen.temporaldisjunction.position_label"), this.width/ 2-153, 70, -1);
-        this.inputPosX.render(context, mouseX, mouseY, delta);
-        this.inputPosY.render(context, mouseX, mouseY, delta);
-        this.inputPosZ.render(context, mouseX, mouseY, delta);
-        context.drawTextWithShadow(textRenderer, Text.translatable("screen.temporaldisjunction.size_label", maxFieldSize), this.width / 2 - 153, 110, -1);
-        this.inputSizeX.render(context, mouseX, mouseY, delta);
-        this.inputSizeY.render(context, mouseX, mouseY, delta);
-        this.inputSizeZ.render(context, mouseX, mouseY, delta);
-        context.drawTextWithShadow( this.textRenderer, Text.translatable("screen.temporaldisjunction.bb_label"), this.width / 2 + 154 - this.textRenderer.getWidth(Text.translatable("screen.temporaldisjunction.bb_label")), 70, -1);
-        super.render(context, mouseX, mouseY, delta);
-
+    public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float delta) {
+        extractor.centeredText(this.font, this.title, this.width / 2, 10, -1);
+        extractor.text(this.font, Component.translatable("screen.temporaldisjunction.time_multiplier_label", this.minTimeMultiplier, this.maxTimeMultiplier), this.width / 2 - 153, 30, -1);
+        extractor.text(this.font, Component.translatable("screen.temporaldisjunction.position_label"), this.width / 2 - 153, 70, -1);
+        extractor.text(this.font, Component.translatable("screen.temporaldisjunction.size_label", this.maxFieldSize), this.width / 2 - 153, 110, -1);
+        Component boundingBoxLabel = Component.translatable("screen.temporaldisjunction.bb_label");
+        extractor.text(this.font, boundingBoxLabel, this.width / 2 + 154 - this.font.width(boundingBoxLabel), 70, -1);
+        super.extractRenderState(extractor, mouseX, mouseY, delta);
     }
 
     @Override
     public void resize(int width, int height) {
-        String string = this.inputTimeMultiplier.getText();
-        String string2 = this.inputPosX.getText();
-        String string3 = this.inputPosY.getText();
-        String string4 = this.inputPosZ.getText();
-        String string5 = this.inputSizeX.getText();
-        String string6 = this.inputSizeY.getText();
-        String string7 = this.inputSizeZ.getText();
-        String string8 = this.inputIntegrity.getText();
-
-        this.init(width,height);
-        this.inputTimeMultiplier.setText(string);
-        this.inputPosX.setText(string2);
-        this.inputPosY.setText(string3);
-        this.inputPosZ.setText(string4);
-        this.inputSizeX.setText(string5);
-        this.inputSizeY.setText(string6);
-        this.inputSizeZ.setText(string7);
-        this.inputIntegrity.setText(string8);
-
+        this.persistInputs();
+        super.resize(width, height);
     }
 
-
     private boolean updateMTDU() {
-        PacketByteBuf buf = PacketByteBufs.create();
-        BlockPos offset = new BlockPos(this.parseInt(this.inputPosX.getText()), this.parseInt(this.inputPosY.getText()), this.parseInt(this.inputPosZ.getText()));
-        BlockPos size = new BlockPos(this.parseInt(this.inputSizeX.getText()), this.parseInt(this.inputSizeY.getText()), this.parseInt(this.inputSizeZ.getText()));
-        float timeMultiplier = parseFloat(this.inputTimeMultiplier.getText());
+        this.persistInputs();
 
-        stack.set(ModComponents.OFFSET, ModUtils.toString(offset));
-        stack.set(ModComponents.SIZE, ModUtils.toString(size));
-        stack.set(ModComponents.TIME_MULTIPLIER, timeMultiplier);
-        stack.set(ModComponents.MIRROR, mirror.name());
-        stack.set(ModComponents.ROTATION, rotation.name());
-        stack.set(ModComponents.SHOW_BOUNDING_BOX, showBoundingBox);
+        this.stack.set(ModComponents.OFFSET, ModUtils.toString(this.offset));
+        this.stack.set(ModComponents.SIZE, ModUtils.toString(this.size));
+        this.stack.set(ModComponents.TIME_MULTIPLIER, this.timeMultiplier);
+        this.stack.set(ModComponents.MIRROR, this.mirror.name());
+        this.stack.set(ModComponents.ROTATION, this.rotation.name());
+        this.stack.set(ModComponents.SHOW_BOUNDING_BOX, this.showBoundingBox);
 
-        buf.writeInt(slot);
-        buf.writeBlockPos(offset);
-        buf.writeBlockPos(size);
-        buf.writeFloat(timeMultiplier);
-        buf.writeEnumConstant(mirror);
-        buf.writeEnumConstant(rotation);
-        buf.writeBoolean(showBoundingBox);
-
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        buf.writeInt(this.slot);
+        buf.writeBlockPos(this.offset);
+        buf.writeBlockPos(this.size);
+        buf.writeFloat(this.timeMultiplier);
+        buf.writeEnum(this.mirror);
+        buf.writeEnum(this.rotation);
+        buf.writeBoolean(this.showBoundingBox);
         ClientPlayNetworking.send(new MTDUSyncC2SPacket(buf));
 
         return true;
     }
 
-    private long parseLong(String string) {
-        try {
-            return Long.valueOf(string);
-        } catch (NumberFormatException var3) {
-            return 0L;
-        }
-    }
-
     private float parseFloat(String string) {
         try {
-            return Float.valueOf(string);
-        } catch (NumberFormatException var3) {
+            return Float.parseFloat(string);
+        } catch (NumberFormatException e) {
             return 1.0F;
         }
     }
@@ -163,158 +134,95 @@ public class MTDUScreen extends Screen {
     private int parseInt(String string) {
         try {
             return Integer.parseInt(string);
-        } catch (NumberFormatException var3) {
+        } catch (NumberFormatException e) {
             return 0;
         }
     }
 
     private void persistInputs() {
-        this.timeMultiplier = parseFloat(this.inputTimeMultiplier.getText());
+        if (this.inputTimeMultiplier == null) {
+            return;
+        }
+        this.timeMultiplier = this.parseFloat(this.inputTimeMultiplier.getValue());
         this.offset = new BlockPos(
-                this.parseInt(this.inputPosX.getText()),
-                this.parseInt(this.inputPosY.getText()),
-                this.parseInt(this.inputPosZ.getText())
+                this.parseInt(this.inputPosX.getValue()),
+                this.parseInt(this.inputPosY.getValue()),
+                this.parseInt(this.inputPosZ.getValue())
         );
         this.size = new BlockPos(
-                this.parseInt(this.inputSizeX.getText()),
-                this.parseInt(this.inputSizeY.getText()),
-                this.parseInt(this.inputSizeZ.getText())
+                this.parseInt(this.inputSizeX.getValue()),
+                this.parseInt(this.inputSizeY.getValue()),
+                this.parseInt(this.inputSizeZ.getValue())
         );
     }
 
-
     private void done() {
-        if(this.updateMTDU())
-            this.client.setScreen(null);
-    }
-
-    private void cancel() {
-        this.client.setScreen(null);
-    }
-
-
-    private void updateRotationButton() {
-        this.buttonRotate0.active = true;
-        this.buttonRotate90.active = true;
-        this.buttonRotate180.active = true;
-        this.buttonRotate270.active = true;
-        switch(this.rotation) {
-            case NONE:
-                this.buttonRotate0.active = false;
-                break;
-            case CLOCKWISE_180:
-                this.buttonRotate180.active = false;
-                break;
-            case COUNTERCLOCKWISE_90:
-                this.buttonRotate270.active = false;
-                break;
-            case CLOCKWISE_90:
-                this.buttonRotate90.active = false;
+        if (this.updateMTDU()) {
+            this.minecraft.setScreen(null);
         }
     }
 
-    private void updateTimeMultiplier() {
-        this.inputTimeMultiplier.setText("" + this.timeMultiplier);
+    private void cancel() {
+        this.minecraft.setScreen(null);
+    }
+
+    private void updateRotationButton() {
+        this.buttonRotate0.active = this.rotation != Rotation.NONE;
+        this.buttonRotate90.active = this.rotation != Rotation.CLOCKWISE_90;
+        this.buttonRotate180.active = this.rotation != Rotation.CLOCKWISE_180;
+        this.buttonRotate270.active = this.rotation != Rotation.COUNTERCLOCKWISE_90;
     }
 
     @Override
     protected void init() {
+        this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> this.done())
+                .bounds(this.width / 2 - 4 - 150, 210, 150, 20)
+                .build());
+        this.addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, button -> this.cancel())
+                .bounds(this.width / 2 + 4, 210, 150, 20)
+                .build());
 
+        this.buttonMirror = this.addRenderableWidget(CycleButton.builder(Mirror::symbol, this.mirror)
+                .withValues(Mirror.values())
+                .displayOnlyValue()
+                .create(this.width / 2 - 20, 185, 40, 20, Component.translatable("screen.temporaldisjunction.mirror_label"), (button, value) -> this.mirror = value));
+        this.buttonShowBoundingBox = this.addRenderableWidget(CycleButton.onOffBuilder(this.showBoundingBox)
+                .displayOnlyValue()
+                .create(this.width / 2 + 104, 80, 50, 20, Component.translatable("screen.temporaldisjunction.bb_label"), (button, value) -> this.showBoundingBox = value));
 
-        this.addDrawableChild(
-                ButtonWidget.builder(ScreenTexts.DONE, (button) -> {
-                    this.done();
-                }).dimensions(this.width / 2 - 4 - 150, 210, 150, 20).build()
-        );
+        this.buttonRotate0 = this.addRenderableWidget(Button.builder(Component.literal("0"), button -> {
+            this.rotation = Rotation.NONE;
+            this.updateRotationButton();
+        }).bounds(this.width / 2 - 102, 185, 40, 20).build());
+        this.buttonRotate90 = this.addRenderableWidget(Button.builder(Component.literal("90"), button -> {
+            this.rotation = Rotation.CLOCKWISE_90;
+            this.updateRotationButton();
+        }).bounds(this.width / 2 - 61, 185, 40, 20).build());
+        this.buttonRotate180 = this.addRenderableWidget(Button.builder(Component.literal("180"), button -> {
+            this.rotation = Rotation.CLOCKWISE_180;
+            this.updateRotationButton();
+        }).bounds(this.width / 2 + 21, 185, 40, 20).build());
+        this.buttonRotate270 = this.addRenderableWidget(Button.builder(Component.literal("270"), button -> {
+            this.rotation = Rotation.COUNTERCLOCKWISE_90;
+            this.updateRotationButton();
+        }).bounds(this.width / 2 + 62, 185, 40, 20).build());
 
-        this.addDrawableChild(
-                ButtonWidget.builder(ScreenTexts.CANCEL, (button) -> {
-                    this.cancel();
-                }).dimensions(this.width / 2 + 4, 210, 150, 20).build()
-        );
+        this.inputTimeMultiplier = this.addTextBox(this.width / 2 - 152, 40, 300, Component.translatable("screen.temporaldisjunction.time_multiplier_only_label"), this.decimalFormat.format(this.timeMultiplier));
+        this.inputPosX = this.addTextBox(this.width / 2 - 152, 80, 80, Component.translatable("structure_block.position.x"), Integer.toString(this.offset.getX()));
+        this.inputPosY = this.addTextBox(this.width / 2 - 72, 80, 80, Component.translatable("structure_block.position.y"), Integer.toString(this.offset.getY()));
+        this.inputPosZ = this.addTextBox(this.width / 2 + 8, 80, 80, Component.translatable("structure_block.position.z"), Integer.toString(this.offset.getZ()));
+        this.inputSizeX = this.addTextBox(this.width / 2 - 152, 120, 80, Component.translatable("structure_block.size.x"), Integer.toString(this.size.getX()));
+        this.inputSizeY = this.addTextBox(this.width / 2 - 72, 120, 80, Component.translatable("structure_block.size.y"), Integer.toString(this.size.getY()));
+        this.inputSizeZ = this.addTextBox(this.width / 2 + 8, 120, 80, Component.translatable("structure_block.size.z"), Integer.toString(this.size.getZ()));
 
-
-
-        this.buttonMirror = this.addDrawableChild(
-                CyclingButtonWidget.builder(BlockMirror::getName, this.mirror)
-                        .values(BlockMirror.values())
-                        .omitKeyText()
-                        .build(this.width / 2 - 20, 185, 40, 20,
-                                Text.translatable("screen.temporaldisjunction.mirror_label"),
-                                (cyclingButtonWidget, blockMirror) -> this.mirror = blockMirror)
-        );
-
-        this.buttonShowBoundingBox = (CyclingButtonWidget)this.addDrawableChild(CyclingButtonWidget.onOffBuilder(showBoundingBox).omitKeyText().build(this.width / 2 + 4 + 100, 80, 50, 20, Text.translatable("screen.temporaldisjunction.bb_label"), (cyclingButtonWidget, boolean_) -> {
-            showBoundingBox = boolean_;
-        }));
-
-        buttonRotate0 = this.addDrawableChild(
-                ButtonWidget.builder(Text.literal("0"), (button) -> {
-                    this.rotation = BlockRotation.NONE;
-                    this.updateRotationButton();
-                }).dimensions(this.width / 2 - 1 - 40 - 1 - 40 - 20, 185, 40, 20).build()
-        );
-
-        buttonRotate90 = this.addDrawableChild(
-                ButtonWidget.builder(Text.literal("90"), (button) -> {
-                    this.rotation = BlockRotation.CLOCKWISE_90;
-                    this.updateRotationButton();
-                }).dimensions(this.width / 2 - 1 - 40 - 20, 185, 40, 20).build()
-        );
-
-        buttonRotate180 = this.addDrawableChild(
-                ButtonWidget.builder(Text.literal("180"), (button) -> {
-                    this.rotation = BlockRotation.CLOCKWISE_180;
-                    this.updateRotationButton();
-                }).dimensions(this.width / 2 + 1 + 20, 185, 40, 20).build()
-        );
-
-        buttonRotate270 = this.addDrawableChild(
-                ButtonWidget.builder(Text.literal("270"), (button) -> {
-                    this.rotation = BlockRotation.COUNTERCLOCKWISE_90;
-                    this.updateRotationButton();
-                }).dimensions(this.width / 2 + 1 + 40 + 1 + 20, 185, 40, 20).build()
-        );
-
-        this.inputTimeMultiplier = new TextFieldWidget(this.textRenderer, this.width / 2 - 152, 40, 300, 20, Text.translatable("screen.temporaldisjunction.time_multiplier_only_label")) {};
-
-        this.inputTimeMultiplier.setMaxLength(50);
-        this.addSelectableChild(this.inputTimeMultiplier);
-
-
-        this.inputPosX = new TextFieldWidget(this.textRenderer, this.width / 2 - 152, 80, 80, 20, Text.translatable("structure_block.position.x"));
-        this.inputPosX.setMaxLength(15);
-        this.inputPosX.setText(Integer.toString(offset.getX()));
-        this.addSelectableChild(this.inputPosX);
-        this.inputPosY = new TextFieldWidget(this.textRenderer, this.width / 2 - 72, 80, 80, 20, Text.translatable("structure_block.position.y"));
-        this.inputPosY.setMaxLength(15);
-        this.inputPosY.setText(Integer.toString(offset.getY()));
-        this.addSelectableChild(this.inputPosY);
-        this.inputPosZ = new TextFieldWidget(this.textRenderer, this.width / 2 + 8, 80, 80, 20, Text.translatable("structure_block.position.z"));
-        this.inputPosZ.setMaxLength(15);
-        this.inputPosZ.setText(Integer.toString(offset.getZ()));
-        this.addSelectableChild(this.inputPosZ);
-
-        Vec3i vec3i = this.size;
-        this.inputSizeX = new TextFieldWidget(this.textRenderer, this.width / 2 - 152, 120, 80, 20, Text.translatable("structure_block.size.x"));
-        this.inputSizeX.setMaxLength(15);
-        this.inputSizeX.setText(Integer.toString(vec3i.getX()));
-        this.addSelectableChild(this.inputSizeX);
-        this.inputSizeY = new TextFieldWidget(this.textRenderer, this.width / 2 - 72, 120, 80, 20, Text.translatable("structure_block.size.y"));
-        this.inputSizeY.setMaxLength(15);
-        this.inputSizeY.setText(Integer.toString(vec3i.getY()));
-        this.addSelectableChild(this.inputSizeY);
-        this.inputSizeZ = new TextFieldWidget(this.textRenderer, this.width / 2 + 8, 120, 80, 20, Text.translatable("structure_block.size.z"));
-        this.inputSizeZ.setMaxLength(15);
-        this.inputSizeZ.setText(Integer.toString(vec3i.getZ()));
-        this.addSelectableChild(this.inputSizeZ);
-        this.inputIntegrity = new TextFieldWidget(this.textRenderer, this.width / 2 - 152, 120, 80, 20, Text.translatable("structure_block.integrity.integrity"));
-        this.inputIntegrity.setMaxLength(15);
-        this.inputIntegrity.setText(this.decimalFormat.format((double)1.0D));
-        this.addSelectableChild(this.inputIntegrity);
         this.updateRotationButton();
-        this.updateTimeMultiplier();
         this.setInitialFocus(this.inputTimeMultiplier);
+    }
 
+    private EditBox addTextBox(int x, int y, int width, Component label, String value) {
+        EditBox editBox = new EditBox(this.font, x, y, width, 20, label);
+        editBox.setMaxLength(50);
+        editBox.setValue(value);
+        return this.addRenderableWidget(editBox);
     }
 }

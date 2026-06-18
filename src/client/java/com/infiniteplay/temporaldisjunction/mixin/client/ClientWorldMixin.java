@@ -1,86 +1,95 @@
 package com.infiniteplay.temporaldisjunction.mixin.client;
 
 
-import com.infiniteplay.temporaldisjunction.ModStatusEffects;
+import com.infiniteplay.temporaldisjunction.DisjunctionField;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionMod;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnitClient;
+import com.infiniteplay.temporaldisjunction.mixin.ILivingEntity;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
-import net.minecraft.client.world.ClientChunkManager;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.registry.DynamicRegistryManager;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.EntityList;
-import net.minecraft.world.MutableWorldProperties;
-import net.minecraft.world.World;
-import net.minecraft.world.border.WorldBorder;
-import net.minecraft.world.dimension.DimensionType;
-import org.spongepowered.asm.mixin.Final;
+import net.minecraft.client.multiplayer.ClientChunkCache;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.Holder;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.storage.WritableLevelData;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArgs;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-@Mixin(ClientWorld.class)
-public abstract class ClientWorldMixin extends World {
+@Mixin(ClientLevel.class)
+public abstract class ClientWorldMixin extends Level {
 
 
-    @Shadow
-    @Final
-    private EntityList entityList;
-
-    protected ClientWorldMixin(MutableWorldProperties properties, RegistryKey<World> registryRef, DynamicRegistryManager registryManager, RegistryEntry<DimensionType> dimensionEntry, boolean isClient, boolean debugWorld, long seed, int maxChainedNeighborUpdates) {
+    protected ClientWorldMixin(WritableLevelData properties, ResourceKey<Level> registryRef, RegistryAccess registryManager, Holder<DimensionType> dimensionEntry, boolean isClient, boolean debugWorld, long seed, int maxChainedNeighborUpdates) {
         super(properties, registryRef, registryManager, dimensionEntry, isClient, debugWorld, seed, maxChainedNeighborUpdates);
     }
 
 
     @Shadow
-    public abstract void tickEntity(Entity entity);
+    public abstract void tickNonPassenger(Entity entity);
 
-
-    @Shadow
-    @Final
-    private ClientWorld.Properties clientWorldProperties;
+    @Inject(
+            method = "levelEvent(Lnet/minecraft/world/entity/Entity;ILnet/minecraft/core/BlockPos;I)V",
+            at = @At("HEAD"),
+            cancellable = true
+    )
+    private void temporaldisjunction$suppressVanillaJukebox(
+            Entity source,
+            int eventId,
+            net.minecraft.core.BlockPos position,
+            int data,
+            CallbackInfo ci
+    ) {
+        if ((eventId == net.minecraft.world.level.block.LevelEvent.SOUND_PLAY_JUKEBOX_SONG
+                || eventId == net.minecraft.world.level.block.LevelEvent.SOUND_STOP_JUKEBOX_SONG)
+                && TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(Vec3.atCenterOf(position)) != null) {
+            ci.cancel();
+        }
+    }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/border/WorldBorder;tick()V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/border/WorldBorder;tick()V")
     )
     private boolean wrapWorldBorderTick(WorldBorder worldBorder) {
-        Vec3d pos = new Vec3d(worldBorder.getCenterX(), 0, worldBorder.getCenterZ());
+        Vec3 pos = new Vec3(worldBorder.getCenterX(), 0, worldBorder.getCenterZ());
         return TemporalDisjunctionUnitClient.shouldTickClient(TemporalDisjunctionMod.currentRenderK, pos);
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/world/ClientWorld;tickTime()V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientLevel;tickTime()V")
     )
-    private boolean wrapWorldTimeTick(ClientWorld instance) {
+    private boolean wrapWorldTimeTick(ClientLevel instance) {
         return TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i;
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/world/ClientWorld;setLightningTicksLeft(I)V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientLevel;setSkyFlashTime(I)V")
     )
-    private boolean wrapSetLightningTicksLeft(ClientWorld instance, int lightningTicks) {
+    private boolean wrapSetLightningTicksLeft(ClientLevel instance, int lightningTicks) {
         return TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i;
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/world/ClientChunkManager;tick(Ljava/util/function/BooleanSupplier;Z)V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientChunkCache;tick(Ljava/util/function/BooleanSupplier;Z)V")
     )
-    private boolean wrapClientChunkManagerTick(ClientChunkManager instance, BooleanSupplier shouldKeepTicking, boolean tickChunks) {
+    private boolean wrapClientChunkManagerTick(ClientChunkCache instance, BooleanSupplier shouldKeepTicking, boolean tickChunks) {
         return TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i;
     }
 
@@ -88,22 +97,19 @@ public abstract class ClientWorldMixin extends World {
     @ModifyArgs(
             method = "tickEntities",
             at = @At(value = "INVOKE",
-                    target = "Lnet/minecraft/world/EntityList;forEach(Ljava/util/function/Consumer;)V"
+                    target = "Lnet/minecraft/world/level/entity/EntityTickList;forEach(Ljava/util/function/Consumer;)V"
             ))
     private void modifyTickEntities(Args args) {
         Consumer<Entity> consumer = (entity) -> {
 
 
-            if (TemporalDisjunctionUnitClient.getTimeMultiplierClientOf(entity.getEntityPos()) == TemporalDisjunctionMod.DEFAULT_TIME_MULTIPLIER) {
-                if (!entity.isRemoved() && !entity.hasVehicle() && TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i) {
-                    this.tickEntity(this::tickEntity, entity);
-//                        if(entity.getType() == EntityType.MOOSHROOM) {
-//                            System.out.println("Checkpoint #1");
-//                        }
+            if (TemporalDisjunctionUnitClient.getTimeMultiplierClientOf(entity.position()) == TemporalDisjunctionMod.DEFAULT_TIME_MULTIPLIER) {
+                if (!entity.isRemoved() && !entity.isPassenger() && TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i) {
+                    this.guardEntityTick(this::tickNonPassenger, entity);
                 }
             } else {
-                if (!entity.isRemoved() && !entity.hasVehicle() && ((TemporalDisjunctionUnitClient.shouldTickClient(TemporalDisjunctionMod.currentRenderK, entity.getEntityPos()) && !TemporalDisjunctionUnitClient.isEntityImmune(entity)) || (TemporalDisjunctionUnitClient.isEntityImmune(entity) && TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i))) {
-                    this.tickEntity(this::tickEntity, entity);
+                if (!entity.isRemoved() && !entity.isPassenger() && ((TemporalDisjunctionUnitClient.shouldTickClient(TemporalDisjunctionMod.currentRenderK, entity.position()) && !TemporalDisjunctionUnitClient.isEntityImmune(entity)) || (TemporalDisjunctionUnitClient.isEntityImmune(entity) && TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i))) {
+                    this.guardEntityTick(this::tickNonPassenger, entity);
 
                 }
             }

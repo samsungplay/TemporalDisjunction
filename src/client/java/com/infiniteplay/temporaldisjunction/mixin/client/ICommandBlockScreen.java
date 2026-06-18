@@ -1,12 +1,12 @@
 package com.infiniteplay.temporaldisjunction.mixin.client;
 
-import net.minecraft.block.entity.CommandBlockBlockEntity;
-import net.minecraft.client.gui.screen.ingame.CommandBlockScreen;
+import net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen;
+import net.minecraft.world.level.block.entity.CommandBlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-@Mixin(CommandBlockScreen.class)
+@Mixin(CommandBlockEditScreen.class)
 public interface ICommandBlockScreen {
-    @Accessor
-    CommandBlockBlockEntity getBlockEntity();
+    @Accessor("autoCommandBlock")
+    CommandBlockEntity getBlockEntity();
 }

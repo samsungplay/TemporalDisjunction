@@ -15,22 +15,22 @@ public interface IParticle {
     @Accessor("z")
     double getZ();
 
-    @Accessor("velocityX")
+    @Accessor("xd")
     double getVelocityX();
 
-    @Accessor("velocityY")
+    @Accessor("yd")
     double getVelocityY()
 ;
 
-    @Accessor("velocityZ")
+    @Accessor("zd")
     double getVelocityZ();
 
-    @Accessor("gravityStrength")
+    @Accessor("gravity")
     float getGravityStrength();
 
-    @Accessor("velocityMultiplier")
+    @Accessor("friction")
     float getVelocityMultiplier();
 
-    @Accessor("ascending")
+    @Accessor("speedUpWhenYMotionIsBlocked")
     boolean isAscending();
 }

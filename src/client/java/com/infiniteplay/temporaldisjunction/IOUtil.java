@@ -117,12 +117,12 @@ public final class IOUtil {
     }
 
 
-    public static void rewindOggFile(InputStream inputStream, String out_path) throws IOException {
+    public static RewindMetadata rewindOggFile(InputStream inputStream, String out_path) throws IOException {
 //
 //        if(out_path.lastIndexOf(".") != -1)
 //            out_path = out_path.substring(0,out_path.lastIndexOf("."));
 
-        net.minecraft.client.sound.OggAudioStream audio = new net.minecraft.client.sound.OggAudioStream(inputStream);
+        net.minecraft.client.sounds.JOrbisAudioStream audio = new net.minecraft.client.sounds.JOrbisAudioStream(inputStream);
 
 //        //TemporalDisjunctionMod.LOGGER.info("sample rate : " + audio.getFormat().getSampleRate());
 //        //TemporalDisjunctionMod.LOGGER.info("channels: " + audio.getFormat().getChannels());
@@ -139,32 +139,19 @@ public final class IOUtil {
         buffer.get(data);
 
 
-        if (audio.getFormat().getChannels() == 1) {
-            byte[] data_stereo_buffer = new byte[buffer.capacity() * 2];
-//            //TemporalDisjunctionMod.LOGGER.info("Is mono .wav audio, converting stereo....");
-            for (int i = 0; i < data.length; i += 2) {
-                data_stereo_buffer[i * 2 + 0] = data[i];
-                data_stereo_buffer[i * 2 + 1] = data[i + 1];
-                data_stereo_buffer[i * 2 + 2] = data[i];
-                data_stereo_buffer[i * 2 + 3] = data[i + 1];
-            }
-
-            data = data_stereo_buffer;
-//            //TemporalDisjunctionMod.LOGGER.info("Done");
-
+        int frameSize = audio.getFormat().getFrameSize();
+        if (frameSize <= 0 || data.length % frameSize != 0) {
+            throw new IOException("Invalid decoded PCM frame size " + frameSize + " for " + data.length + " bytes");
         }
 
-
-        int shortsPerSample = 2;
-
-        int sampleI = data.length - shortsPerSample;
+        int frameI = data.length - frameSize;
 
 
         byte[] rewindAudioData = new byte[data.length];
 
-        for (int i = 0; i < data.length; i += shortsPerSample) {
-            System.arraycopy(data, i, rewindAudioData, sampleI, shortsPerSample);
-            sampleI -= shortsPerSample;
+        for (int i = 0; i < data.length; i += frameSize) {
+            System.arraycopy(data, i, rewindAudioData, frameI, frameSize);
+            frameI -= frameSize;
         }
 
 
@@ -176,7 +163,7 @@ public final class IOUtil {
         File wavFile = new File(out_path + ".wav");
 
 
-        AudioFormat audioFormat = new AudioFormat(audio.getFormat().getEncoding(), audio.getFormat().getSampleRate(), audio.getFormat().getSampleSizeInBits(), 2, audio.getFormat().getFrameSize(), audio.getFormat().getFrameRate(), audio.getFormat().isBigEndian());
+        AudioFormat audioFormat = audio.getFormat();
 
         PCMToWAV(pcmFile, wavFile, audioFormat);
 
@@ -204,6 +191,15 @@ public final class IOUtil {
 
         pcmFile.delete();
         wavFile.delete();
+        return new RewindMetadata(
+                data.length / frameSize,
+                audioFormat.getSampleRate(),
+                audioFormat.getChannels(),
+                frameSize
+        );
+    }
+
+    public record RewindMetadata(long durationFrames, float sampleRate, int channels, int frameSize) {
     }
 
 }

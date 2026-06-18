@@ -1,45 +1,35 @@
 package com.infiniteplay.temporaldisjunction;
 
 import com.infiniteplay.temporaldisjunction.packets.*;
-import it.unimi.dsi.fastutil.floats.FloatUnaryOperator;
-import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
-import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.ItemEntity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
+import io.netty.buffer.Unpooled;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.Util;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.ServerWorldAccess;
-import net.minecraft.world.World;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.ServerLevelAccessor;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix4f;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.function.Predicate;
-import java.util.stream.Collectors;
 
 public class TemporalDisjunctionUnit {
 
@@ -48,36 +38,39 @@ public class TemporalDisjunctionUnit {
 
     public static DisjunctionFieldIndex serverIndex = new DisjunctionFieldIndex();
 
+    private static FriendlyByteBuf newBuffer() {
+        return new FriendlyByteBuf(Unpooled.buffer());
+    }
 
 
 
 
-
-    public static void deserializeRegions(NbtCompound nbt) {
-
-
+    public static void deserializeRegions(CompoundTag nbt) {
+        dimensionRegionsServerMap.clear();
+        serverIndex.clear();
         if (nbt == null) {
             //TemporalDisjunctionMod.LOGGER.info("nbt == null!");
             return;
         }
 
-        for (String id : nbt.getKeys()) {
+        for (String id : nbt.keySet()) {
 
 
-            NbtCompound subNbt = nbt.getCompound(id).get();
+            CompoundTag subNbt = nbt.getCompound(id).get();
 
 
-            Vec3d lowerBounds = new Vec3d(subNbt.getDouble("lowerX").get(), subNbt.getDouble("lowerY").get(), subNbt.getDouble("lowerZ").get());
+            Vec3 lowerBounds = new Vec3(subNbt.getDouble("lowerX").get(), subNbt.getDouble("lowerY").get(), subNbt.getDouble("lowerZ").get());
 
-            Vec3d upperBounds = new Vec3d(subNbt.getDouble("upperX").get(), subNbt.getDouble("upperY").get(), subNbt.getDouble("upperZ").get());
+            Vec3 upperBounds = new Vec3(subNbt.getDouble("upperX").get(), subNbt.getDouble("upperY").get(), subNbt.getDouble("upperZ").get());
 
 
             float timeMultiplier = subNbt.getFloat("timeMultiplier").get();
 
             String dimension = subNbt.getString("dimension").get();
-            boolean isRewind = subNbt.getBoolean("isRewind").get();
+            boolean persistedRewind = subNbt.getBoolean("isRewind").get();
+            boolean isRewind = false;
 
-            DisjunctionField region = new DisjunctionField(lowerBounds, upperBounds, isRewind ? -timeMultiplier : timeMultiplier, dimension, false);
+            DisjunctionField region = new DisjunctionField(lowerBounds, upperBounds, timeMultiplier, dimension, false);
 
             region.id = id;
 
@@ -100,7 +93,11 @@ public class TemporalDisjunctionUnit {
             region.isRaining = subNbt.getBoolean("isRaining").get();
             region.isThundering = subNbt.getBoolean("isThundering").get();
             region.isWeatherTimeInitialized = subNbt.getBoolean("isWeatherTimeInitialized").get();
-            region.isRewind = isRewind;
+            region.isRewind = false;
+
+            if (persistedRewind) {
+                TemporalDisjunctionMod.LOGGER.warn("Recovered region {} in {} from persisted rewind state; loading it as non-rewind to avoid stuck entities after restart/crash.", id, dimension);
+            }
 
 
             dimensionRegionsServerMap.putIfAbsent(dimension, new ConcurrentHashMap<>());
@@ -134,7 +131,7 @@ public class TemporalDisjunctionUnit {
         return region != null;
     }
 
-    public static boolean setRegionBounds(String regionID, Vec3d lowerBounds, Vec3d upperBounds, String newDimension) {
+    public static boolean setRegionBounds(String regionID, Vec3 lowerBounds, Vec3 upperBounds, String newDimension) {
 
         DisjunctionField region = queryRegionServer(regionID);
 
@@ -144,11 +141,11 @@ public class TemporalDisjunctionUnit {
         return region != null;
     }
 
-    public static boolean setRegionCenterPosition(String regionID, Vec3d center, String newDimension) {
+    public static boolean setRegionCenterPosition(String regionID, Vec3 center, String newDimension) {
         DisjunctionField region = queryRegionServer(regionID);
 
         if (region != null) {
-            Vec3d offset = new Vec3d(Math.abs(MathHelper.lerp(0.5f, region.box.minX, region.box.maxX) - region.box.minX), Math.abs(MathHelper.lerp(0.5f, region.box.minY, region.box.maxY) - region.box.minY), Math.abs(MathHelper.lerp(0.5f, region.box.minZ, region.box.maxZ) - region.box.minZ));
+            Vec3 offset = new Vec3(Math.abs(Mth.lerp(0.5f, region.box.minX, region.box.maxX) - region.box.minX), Math.abs(Mth.lerp(0.5f, region.box.minY, region.box.maxY) - region.box.minY), Math.abs(Mth.lerp(0.5f, region.box.minZ, region.box.maxZ) - region.box.minZ));
             updateRegionServer(center.subtract(offset), center.add(offset), region.isRewind ? -region.getTimeMultiplier() : region.getTimeMultiplier(), regionID, region.shouldShowBoundingBox, newDimension);
         }
 
@@ -156,18 +153,22 @@ public class TemporalDisjunctionUnit {
     }
 
 
-    public static NbtCompound serializeRegions() {
+    public static CompoundTag serializeRegions() {
 
-        NbtCompound nbt = new NbtCompound();
+        CompoundTag nbt = new CompoundTag();
 
 
         for (ConcurrentHashMap<String, DisjunctionField> stringDisjunctionFieldMap : dimensionRegionsServerMap.values()) {
 
             for (DisjunctionField region : stringDisjunctionFieldMap.values()) {
-                NbtCompound subNbt = new NbtCompound();
+                if (region.deleteOnExit) {
+                    continue;
+                }
 
-                Vec3d lowerBounds = region.getLowerBounds();
-                Vec3d upperBounds = region.getUpperBounds();
+                CompoundTag subNbt = new CompoundTag();
+
+                Vec3 lowerBounds = region.getLowerBounds();
+                Vec3 upperBounds = region.getUpperBounds();
 
                 float timeMultiplier = region.getTimeMultiplier();
 
@@ -185,7 +186,7 @@ public class TemporalDisjunctionUnit {
 
                 subNbt.putString("dimension", dimension);
 
-                subNbt.putBoolean("isRewind", region.isRewind);
+                subNbt.putBoolean("isRewind", false);
 
                 subNbt.putLong("regionTime", region.time);
                 subNbt.putBoolean("showBoundingBox", region.shouldShowBoundingBox);
@@ -209,37 +210,79 @@ public class TemporalDisjunctionUnit {
         return nbt;
     }
 
-    public static void clearAllRegionsFor(ServerPlayerEntity player) {
-        ServerPlayNetworking.send(player, new RegionClearS2CPacket(PacketByteBufs.create()));
+    public static void clearAllRegionsFor(ServerPlayer player) {
+        ServerPlayNetworking.send(player, new RegionClearS2CPacket(newBuffer()));
+    }
+
+    public static int clearMTDURegionsFor(Player player) {
+        int cleared = 0;
+
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            if (clearMTDURegion(player.getInventory().getItem(slot))) {
+                cleared++;
+            }
+        }
+
+        return cleared;
+    }
+
+    public static boolean clearMTDURegion(ItemStack stack) {
+        if (!stack.is(ModItems.MTDU)) {
+            return false;
+        }
+
+        String fieldId = stack.getOrDefault(ModComponents.FIELD_ID, "");
+        if (fieldId.isEmpty()) {
+            return false;
+        }
+
+        boolean removed = deEncapsulateRegionServer(fieldId) != null;
+        stack.set(ModComponents.FIELD_ID, "");
+        return removed;
+    }
+
+    public static ClientboundSetTimePacket createTimeSyncPacketFor(ServerPlayer player, @Nullable ClientboundSetTimePacket original) {
+        return original != null ? original : player.level().getServer().clockManager().createFullSyncPacket();
+    }
+
+    public static void sendTimeSync(ServerPlayer player) {
+        player.connection.send(createTimeSyncPacketFor(player, null));
     }
 
     public static boolean isItemImmuneToRewindEffects(ItemStack stack) {
         return EnchantmentUtils.hasEnchantment(stack, ModEnchantmentEffects.TEMPORAL_INSULATION) ||
-                stack.isOf(ModItems.MTDU) ||
-                stack.isOf(ModItems.TEMPORAL_INSULATOR_HELMET) ||
-                stack.isOf(ModItems.TEMPORAL_INSULATOR_CHESTPLATE) ||
-                stack.isOf(ModItems.TEMPORAL_INSULATOR_LEGGINGS) ||
-                stack.isOf(ModItems.TEMPORAL_INSULATOR_BOOTS);
+                stack.getItem() == ModItems.MTDU ||
+                stack.getItem() == ModItems.TEMPORAL_INSULATOR_HELMET ||
+                stack.getItem() == ModItems.TEMPORAL_INSULATOR_CHESTPLATE ||
+                stack.getItem() == ModItems.TEMPORAL_INSULATOR_LEGGINGS ||
+                stack.getItem() == ModItems.TEMPORAL_INSULATOR_BOOTS;
     }
 
 
     public static int clearServer() {
 
         int cnt = 0;
+        List<DisjunctionField> removedRegions = new ArrayList<>();
 
         for (String dimension : dimensionRegionsServerMap.keySet()) {
             for (DisjunctionField region : dimensionRegionsServerMap.get(dimension).values()) {
                 cnt++;
-                onRegionUpdatedServer(region, true, null, false);
+                removedRegions.add(region);
             }
         }
         dimensionRegionsServerMap.clear();
         serverIndex.clear();
+        for (DisjunctionField region : removedRegions) {
+            onRegionUpdatedServer(region, true, null, false);
+        }
 
         if (TemporalDisjunctionMod.instance.serverInstance != null) {
             MinecraftServer server = TemporalDisjunctionMod.instance.serverInstance;
-            for (ServerPlayerEntity player : PlayerLookup.all(server)) {
-                ServerPlayNetworking.send(player, new RegionClearS2CPacket(PacketByteBufs.create()));
+            for (ServerPlayer player : PlayerLookup.all(server)) {
+                ServerPlayNetworking.send(player, new RegionClearS2CPacket(newBuffer()));
+            }
+            for (DisjunctionField region : removedRegions) {
+                sendTimeSyncToPlayersIn(region);
             }
         }
 
@@ -249,21 +292,21 @@ public class TemporalDisjunctionUnit {
 
 
 
-    public static void syncFieldsData(ServerPlayerEntity player) {
+    public static void syncFieldsData(ServerPlayer player) {
 
         for (ConcurrentHashMap<String, DisjunctionField> stringDisjunctionFieldConcurrentHashMap : dimensionRegionsServerMap.values()) {
 
             for (DisjunctionField region : stringDisjunctionFieldConcurrentHashMap.values()) {
-                Vec3d lowerBounds = region.getLowerBounds();
-                Vec3d upperBounds = region.getUpperBounds();
+                Vec3 lowerBounds = region.getLowerBounds();
+                Vec3 upperBounds = region.getUpperBounds();
 
                 float timeMultiplier = region.getTimeMultiplier();
 
                 String dimension = region.dimension;
 
-                PacketByteBuf packet = PacketByteBufs.create();
+                FriendlyByteBuf packet = newBuffer();
 
-                packet.writeString(region.id);
+                packet.writeUtf(region.id);
 
                 packet.writeDouble(lowerBounds.x);
                 packet.writeDouble(lowerBounds.y);
@@ -276,7 +319,7 @@ public class TemporalDisjunctionUnit {
                 packet.writeFloat(timeMultiplier);
 
 
-                packet.writeString(dimension);
+                packet.writeUtf(dimension);
 
                 packet.writeBoolean(region.isRewind);
 
@@ -289,21 +332,22 @@ public class TemporalDisjunctionUnit {
             }
         }
 
-        PacketByteBuf packet = PacketByteBufs.create();
+        FriendlyByteBuf packet = newBuffer();
         packet.writeFloat((float) 50_000_000L / TemporalDisjunctionMod.MAX_NANOSECONDS_PER_TICK);
         ServerPlayNetworking.send(player, new GlobalTimeConfigS2CPacket(packet));
+        RegionClockManager.sync(player);
 
     }
 
 
 
 
-    public static void updateRegionServer(Vec3d lowerBounds, Vec3d upperBounds, float timeMultiplier, String id, boolean showBoundingBox, String newDimension) {
+    public static void updateRegionServer(Vec3 lowerBounds, Vec3 upperBounds, float timeMultiplier, String id, boolean showBoundingBox, String newDimension) {
 
         for (String dimension : dimensionRegionsServerMap.keySet()) {
             DisjunctionField region = dimensionRegionsServerMap.get(dimension).get(id);
             if (region != null) {
-                Box prevBox = region.box;
+                AABB prevBox = region.box;
                 boolean boundsChanged = !region.getLowerBounds().equals(lowerBounds) || !region.getUpperBounds().equals(upperBounds);
                 region.setLowerBounds(lowerBounds);
                 region.setUpperBounds(upperBounds);
@@ -313,9 +357,9 @@ public class TemporalDisjunctionUnit {
                     updateDimension(region, newDimension);
                 }
 
-                PacketByteBuf packet = PacketByteBufs.create();
+                FriendlyByteBuf packet = newBuffer();
 
-                packet.writeString(region.id);
+                packet.writeUtf(region.id);
 
                 packet.writeDouble(lowerBounds.x);
                 packet.writeDouble(lowerBounds.y);
@@ -326,14 +370,19 @@ public class TemporalDisjunctionUnit {
                 packet.writeDouble(upperBounds.z);
                 packet.writeFloat(timeMultiplier);
                 packet.writeBoolean(showBoundingBox);
-                packet.writeString(newDimension);
+                packet.writeUtf(newDimension);
 
                 onRegionUpdatedServer(region, false, boundsChanged ? prevBox : null, true);
 
                 if (TemporalDisjunctionMod.instance.serverInstance != null) {
                     MinecraftServer server = TemporalDisjunctionMod.instance.serverInstance;
-                    for (ServerPlayerEntity player : PlayerLookup.all(server)) {
+                    for (ServerPlayer player : PlayerLookup.all(server)) {
                         ServerPlayNetworking.send(player, new RegionUpdateS2CPacket(packet));
+                    }
+                    RegionClockManager.sync(server);
+                    sendTimeSyncToPlayersIn(region);
+                    if (prevBox != null) {
+                        sendTimeSyncToPlayersInPreviousBounds(region.dimension, prevBox);
                     }
                 }
 
@@ -348,9 +397,9 @@ public class TemporalDisjunctionUnit {
         if (magnitude >= 1.0f && magnitude <= 25.0f && TemporalDisjunctionMod.instance.serverInstance != null) {
             TemporalDisjunctionMod.MAX_NANOSECONDS_PER_TICK = (long) (50_000_000L / magnitude);
             MinecraftServer server = TemporalDisjunctionMod.instance.serverInstance;
-            PacketByteBuf packet = PacketByteBufs.create();
+            FriendlyByteBuf packet = newBuffer();
             packet.writeFloat(magnitude);
-            for (ServerPlayerEntity player : PlayerLookup.all(server)) {
+            for (ServerPlayer player : PlayerLookup.all(server)) {
                 ServerPlayNetworking.send(player, new GlobalTimeConfigS2CPacket(packet));
             }
             Config.setMaxTimeMultiplierMagnitude(magnitude);
@@ -364,6 +413,8 @@ public class TemporalDisjunctionUnit {
 
 
 
+        initializeRegionTime(field);
+
         dimensionRegionsServerMap.putIfAbsent(field.dimension, new ConcurrentHashMap<>());
 
         dimensionRegionsServerMap.get(field.dimension).put(field.id, field);
@@ -371,15 +422,15 @@ public class TemporalDisjunctionUnit {
 
         //TemporalDisjunctionMod.LOGGER.info("[Server] Quantum Region Added! Lower bounds: " + lowerBounds + ", Upper bounds: " + upperBounds + ", Dimension: " + dimension);
 
-        Vec3d lowerBounds = field.getLowerBounds();
-        Vec3d upperBounds = field.getUpperBounds();
+        Vec3 lowerBounds = field.getLowerBounds();
+        Vec3 upperBounds = field.getUpperBounds();
         float timeMultiplier = field.getTimeMultiplier();
         String dimension = field.dimension;
 
         //here on
-        PacketByteBuf packet = PacketByteBufs.create();
+        FriendlyByteBuf packet = newBuffer();
 
-        packet.writeString(field.id);
+        packet.writeUtf(field.id);
 
         packet.writeDouble(lowerBounds.x);
         packet.writeDouble(lowerBounds.y);
@@ -391,7 +442,7 @@ public class TemporalDisjunctionUnit {
 
         packet.writeFloat(timeMultiplier);
 
-        packet.writeString(dimension);
+        packet.writeUtf(dimension);
 
         packet.writeBoolean(field.isRewind);
         packet.writeBoolean(field.shouldShowBoundingBox);
@@ -400,15 +451,71 @@ public class TemporalDisjunctionUnit {
 
         if (TemporalDisjunctionMod.instance.serverInstance != null) {
             MinecraftServer server = TemporalDisjunctionMod.instance.serverInstance;
-            for (ServerPlayerEntity player : PlayerLookup.all(server)) {
+            for (ServerPlayer player : PlayerLookup.all(server)) {
                 ServerPlayNetworking.send(player, new RegionEnqueueS2CPacket(packet));
             }
+            RegionClockManager.sync(server);
+            sendTimeSyncToPlayersIn(field);
         }
 
         return field;
     }
 
-    public static DisjunctionField encapsulateRegionServer(Vec3d lowerBounds, Vec3d upperBounds, float timeMultiplier, String dimension, String id) {
+    private static void initializeRegionTime(DisjunctionField field) {
+        if (field.time != 0 || TemporalDisjunctionMod.instance.serverInstance == null) {
+            return;
+        }
+
+        ServerLevel level = TemporalDisjunctionMod.instance.serverInstance.getLevel(
+                ResourceKey.create(Registries.DIMENSION, Identifier.parse(field.dimension))
+        );
+        if (level == null) {
+            return;
+        }
+
+        field.time = field.isRewind ? level.getGameTime() + 1L : level.getGameTime();
+        field.timeOfDay = level.getOverworldClockTime();
+    }
+
+    private static void sendTimeSyncToPlayersIn(DisjunctionField field) {
+        if (TemporalDisjunctionMod.instance.serverInstance == null) {
+            return;
+        }
+
+        ServerLevel level = TemporalDisjunctionMod.instance.serverInstance.getLevel(
+                ResourceKey.create(Registries.DIMENSION, Identifier.parse(field.dimension))
+        );
+        if (level == null) {
+            return;
+        }
+
+        for (ServerPlayer player : level.players()) {
+            if (field.contains(player.position())) {
+                sendTimeSync(player);
+            }
+        }
+    }
+
+    private static void sendTimeSyncToPlayersInPreviousBounds(String dimension, AABB bounds) {
+        if (TemporalDisjunctionMod.instance.serverInstance == null) {
+            return;
+        }
+
+        ServerLevel level = TemporalDisjunctionMod.instance.serverInstance.getLevel(
+                ResourceKey.create(Registries.DIMENSION, Identifier.parse(dimension))
+        );
+        if (level == null) {
+            return;
+        }
+
+        for (ServerPlayer player : level.players()) {
+            if (bounds.contains(player.position())) {
+                sendTimeSync(player);
+            }
+        }
+    }
+
+    public static DisjunctionField encapsulateRegionServer(Vec3 lowerBounds, Vec3 upperBounds, float timeMultiplier, String dimension, String id) {
         DisjunctionField existingField = queryRegionServer(id);
         if (existingField != null) {
             return null;
@@ -421,7 +528,7 @@ public class TemporalDisjunctionUnit {
         return encapsulateRegionServer(region);
     }
 
-    public static DisjunctionField encapsulateRegionServer(Vec3d lowerBounds, Vec3d upperBounds, float timeMultiplier, String dimension) {
+    public static DisjunctionField encapsulateRegionServer(Vec3 lowerBounds, Vec3 upperBounds, float timeMultiplier, String dimension) {
 
         DisjunctionField region = new DisjunctionField(lowerBounds, upperBounds, Math.abs(timeMultiplier), dimension, false);
 
@@ -434,7 +541,7 @@ public class TemporalDisjunctionUnit {
 
     }
 
-    public static DisjunctionField encapsulateRegionServer(Vec3d lowerBounds, Vec3d upperBounds, float timeMultiplier, String dimension, boolean showBoundingBox) {
+    public static DisjunctionField encapsulateRegionServer(Vec3 lowerBounds, Vec3 upperBounds, float timeMultiplier, String dimension, boolean showBoundingBox) {
 
         DisjunctionField region = new DisjunctionField(lowerBounds, upperBounds, Math.abs(timeMultiplier), dimension, false);
 
@@ -449,7 +556,7 @@ public class TemporalDisjunctionUnit {
 
     }
 
-    public static DisjunctionField encapsulateRegionServer(Vec3d lowerBounds, Vec3d upperBounds, float timeMultiplier, String dimension, String id, boolean showBoundingBox) {
+    public static DisjunctionField encapsulateRegionServer(Vec3 lowerBounds, Vec3 upperBounds, float timeMultiplier, String dimension, String id, boolean showBoundingBox) {
 
         DisjunctionField existingField = queryRegionServer(id);
         if (existingField != null) {
@@ -488,18 +595,19 @@ public class TemporalDisjunctionUnit {
             DisjunctionField region = dimensionRegionsServerMap.get(dimension).get(id);
 
             if (region != null) {
-                PacketByteBuf packet = PacketByteBufs.create();
+                FriendlyByteBuf packet = newBuffer();
 
-                packet.writeString(region.id);
+                packet.writeUtf(region.id);
                 dimensionRegionsServerMap.get(dimension).remove(region.id);
                 onRegionUpdatedServer(region, true, null, true);
 
 
                 if (TemporalDisjunctionMod.instance.serverInstance != null) {
                     MinecraftServer server = TemporalDisjunctionMod.instance.serverInstance;
-                    for (ServerPlayerEntity player : PlayerLookup.all(server)) {
+                    for (ServerPlayer player : PlayerLookup.all(server)) {
                         ServerPlayNetworking.send(player, new RegionDequeueS2CPacket(packet));
                     }
+                    sendTimeSyncToPlayersIn(region);
                 }
 
                 return region;
@@ -513,7 +621,7 @@ public class TemporalDisjunctionUnit {
 
 
 
-    private static void onRegionUpdatedServer(DisjunctionField region, boolean wasRemoved, @Nullable Box prevBox, boolean shouldUpdateIndex) {
+    private static void onRegionUpdatedServer(DisjunctionField region, boolean wasRemoved, @Nullable AABB prevBox, boolean shouldUpdateIndex) {
 
         if (shouldUpdateIndex) {
             if (!wasRemoved) {
@@ -528,11 +636,11 @@ public class TemporalDisjunctionUnit {
         }
 
         if (TemporalDisjunctionMod.instance.serverInstance != null) {
-            ServerWorld world = TemporalDisjunctionMod.instance.serverInstance.getWorld(
-                    RegistryKey.of(RegistryKeys.WORLD, Identifier.of(region.dimension))
+            ServerLevel world = TemporalDisjunctionMod.instance.serverInstance.getLevel(
+                    ResourceKey.create(Registries.DIMENSION, Identifier.parse(region.dimension))
             );
             if (world != null) {
-                region.adjustOrderedTicks(world, wasRemoved ? 1.0f : region.getRawTimeMultiplier());
+                region.adjustOrderedTicks(world, wasRemoved ? 1.0f : region.getRawTimeMultiplier(), !wasRemoved);
             }
         }
     }
@@ -544,8 +652,8 @@ public class TemporalDisjunctionUnit {
         assert !candidates.isEmpty();
 
         candidates.sort((o1, o2) -> {
-            double o1Volume = o1.box.getLengthX() * o1.box.getLengthY() * o1.box.getLengthZ();
-            double o2Volume = o2.box.getLengthX() * o2.box.getLengthY() * o2.box.getLengthZ();
+            double o1Volume = o1.box.getXsize() * o1.box.getYsize() * o1.box.getZsize();
+            double o2Volume = o2.box.getXsize() * o2.box.getYsize() * o2.box.getZsize();
 
             if (o1Volume < o2Volume) {
                 return -1;
@@ -577,7 +685,7 @@ public class TemporalDisjunctionUnit {
     }
 
 
-    public static boolean shouldTick(Vec3d position, String dimension) {
+    public static boolean shouldTick(Vec3 position, String dimension) {
 
 
 //
@@ -590,13 +698,15 @@ public class TemporalDisjunctionUnit {
     public static boolean shouldTick(BlockPos position, String dimension) {
 
 
-        DisjunctionField region = getDisjunctionFieldOf(new Vec3d(position.getX(), position.getY(), position.getZ()), dimension);
+        DisjunctionField region = getDisjunctionFieldOf(new Vec3(position.getX(), position.getY(), position.getZ()), dimension);
 
         return shouldTick(region);
     }
 
-    public static DisjunctionField getDisjunctionFieldOf(Vec3d position, String dimension) {
-        List<DisjunctionField> candidates = serverIndex.query(position, dimension);
+    public static DisjunctionField getDisjunctionFieldOf(Vec3 position, String dimension) {
+        List<DisjunctionField> candidates = new ArrayList<>(serverIndex.query(position, dimension).stream()
+                .filter(TemporalDisjunctionUnit::isAuthoritativeRegion)
+                .toList());
 
 
         if (candidates.isEmpty())
@@ -606,9 +716,11 @@ public class TemporalDisjunctionUnit {
     }
 
 
-    public static DisjunctionField getDisjunctionFieldOfIgnoreY(Vec3d position, String dimension) {
+    public static DisjunctionField getDisjunctionFieldOfIgnoreY(Vec3 position, String dimension) {
 
-        List<DisjunctionField> candidates = serverIndex.queryIgnoreY(position, dimension);
+        List<DisjunctionField> candidates = new ArrayList<>(serverIndex.queryIgnoreY(position, dimension).stream()
+                .filter(TemporalDisjunctionUnit::isAuthoritativeRegion)
+                .toList());
 
         if (candidates.isEmpty())
             return null;
@@ -618,10 +730,12 @@ public class TemporalDisjunctionUnit {
 
 
 
-    public static Long getTimeOfNullable(Vec3d position, ServerWorldAccess world, String dimension) {
+    public static Long getTimeOfNullable(Vec3 position, ServerLevelAccessor world, String dimension) {
 
 
-        List<DisjunctionField> candidates = serverIndex.query(position, dimension);
+        List<DisjunctionField> candidates = new ArrayList<>(serverIndex.query(position, dimension).stream()
+                .filter(TemporalDisjunctionUnit::isAuthoritativeRegion)
+                .toList());
 
         if (candidates.isEmpty())
             return null;
@@ -630,26 +744,31 @@ public class TemporalDisjunctionUnit {
 
     }
 
+    private static boolean isAuthoritativeRegion(DisjunctionField region) {
+        Map<String, DisjunctionField> regions = dimensionRegionsServerMap.get(region.dimension);
+        return regions != null && regions.get(region.id) == region;
+    }
 
 
-    public static boolean isPlayerImmune(PlayerEntity player) {
 
-        return ((LivingEntityAccessor) player).hasTemporalInsulation() || player.hasStatusEffect(ModStatusEffects.TEMPORAL_INSULATION);
+    public static boolean isPlayerImmune(Player player) {
+
+        return ((LivingEntityAccessor) player).hasTemporalInsulation() || player.hasEffect(ModStatusEffects.TEMPORAL_INSULATION);
 
     }
 
     public static boolean isEntityImmune(Entity entity) {
         if(entity instanceof ItemEntity) {
-            return isItemImmuneToRewindEffects(((ItemEntity) entity).getStack());
+            return isItemImmuneToRewindEffects(((ItemEntity) entity).getItem());
         }
         if (!(entity instanceof LivingEntity)) {
             return false;
         }
 
-        if (entity instanceof PlayerEntity) {
-            return isPlayerImmune((PlayerEntity) entity);
+        if (entity instanceof Player) {
+            return isPlayerImmune((Player) entity);
         }
-        return ((LivingEntityAccessor) entity).hasTemporalInsulation() || ((LivingEntity) entity).hasStatusEffect(ModStatusEffects.TEMPORAL_INSULATION);
+        return ((LivingEntityAccessor) entity).hasTemporalInsulation() || ((LivingEntity) entity).hasEffect(ModStatusEffects.TEMPORAL_INSULATION);
     }
 
 

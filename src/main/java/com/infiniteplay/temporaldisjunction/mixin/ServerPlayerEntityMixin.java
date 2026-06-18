@@ -1,28 +1,23 @@
 package com.infiniteplay.temporaldisjunction.mixin;
 
-
-import com.infiniteplay.temporaldisjunction.*;
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.infiniteplay.temporaldisjunction.DisjunctionField;
+import com.infiniteplay.temporaldisjunction.MemoryBundle;
+import com.infiniteplay.temporaldisjunction.RewindEngine;
+import com.infiniteplay.temporaldisjunction.ServerPlayerEntityAccessor;
+import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnit;
 import com.mojang.authlib.GameProfile;
-import com.mojang.datafixers.util.Either;
-import net.minecraft.block.HorizontalFacingBlock;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.mob.HostileEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.network.packet.s2c.play.GameStateChangeS2CPacket;
-import net.minecraft.network.packet.s2c.play.PositionFlag;
-import net.minecraft.server.network.ServerPlayNetworkHandler;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.stat.Stats;
-import net.minecraft.text.Text;
-import net.minecraft.util.Unit;
-import net.minecraft.util.math.*;
-import net.minecraft.world.ServerWorldAccess;
-import net.minecraft.world.World;
-import net.minecraft.world.attribute.WorldEnvironmentAttributeAccess;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.attribute.BedRule;
-import org.jetbrains.annotations.Nullable;
+import net.minecraft.world.attribute.EnvironmentAttributeSystem;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Relative;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -32,300 +27,268 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import java.util.*;
+import java.util.Set;
+import java.util.UUID;
 
-@Mixin(ServerPlayerEntity.class)
-public abstract class ServerPlayerEntityMixin extends PlayerEntity implements ServerPlayerEntityAccessor {
+@Mixin(ServerPlayer.class)
+public abstract class ServerPlayerEntityMixin extends Player implements ServerPlayerEntityAccessor {
 
+    @Unique private DisjunctionField lastEnteredRegion;
+    @Unique private boolean isInsideSomeField = false;
 
-    public ServerPlayerEntityMixin(World world, GameProfile profile) {
-        super(world, profile);
+    public ServerPlayerEntityMixin(Level level, GameProfile profile) {
+        super(level, profile);
     }
 
     @Shadow
-    protected abstract boolean isBedObstructed(BlockPos pos, Direction direction);
-
-
-    @Shadow
-    public ServerPlayNetworkHandler networkHandler;
+    public abstract ServerLevel level();
 
     @Shadow
-    public abstract void sendMessage(Text message, boolean actionBar);
+    public abstract Entity getCamera();
 
     @Shadow
-    public abstract void tick();
+    public abstract ServerPlayer.RespawnConfig getRespawnConfig();
 
+    @Inject(
+            method = "drop(Lnet/minecraft/world/item/ItemStack;ZZ)Lnet/minecraft/world/entity/item/ItemEntity;",
+            at = @At("HEAD")
+    )
+    private void clearMTDURegionOnDrop(
+            ItemStack stack,
+            boolean randomDirection,
+            boolean retainOwnership,
+            CallbackInfoReturnable<ItemEntity> info
+    ) {
+        TemporalDisjunctionUnit.clearMTDURegion(stack);
+    }
 
-    @Shadow
-    public abstract Entity getCameraEntity();
-
-
-    @Shadow
-    public abstract void setSpawnPoint(@Nullable ServerPlayerEntity.Respawn respawn, boolean sendMessage);
-
-    @Shadow
-    public abstract boolean teleport(ServerWorld world, double destX, double destY, double destZ, Set<PositionFlag> flags, float yaw, float pitch, boolean resetCamera);
-
-
-    @Shadow
-    @Nullable
-    public abstract ServerPlayerEntity.Respawn getRespawn();
-
-    @Shadow
-    protected abstract boolean isBedWithinRange(BlockPos pos, Direction direction);
-
-    DisjunctionField lastEnteredRegion;
-
-
-    @Inject(at = @At(value = "HEAD"), method = "addExperience")
+    @Inject(at = @At("HEAD"), method = "giveExperiencePoints")
     private void onAddExperience(int exp, CallbackInfo info) {
-
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.getEntityPos(), this.getEntityWorld().getRegistryKey().getValue().toString());
-
-        if (region == null || !region.isRewind) {
-            long time = region == null ? this.getEntityWorld().getTime() : region.time;
-
-            MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.EXP_UPDATE, this.getEntityWorld().getRegistryKey(), this.getEntityPos(), this.getUuid(), totalExperience, experienceLevel);
-
-            RewindEngine.remember(this.getEntityWorld().getRegistryKey().getValue().toString(), time, memory);
-
-
-        }
-
-
+        snapshotExperience();
     }
 
-    @Inject(at = @At(value = "HEAD"), method = "setExperienceLevel")
+    @Inject(at = @At("HEAD"), method = "setExperienceLevels")
     private void onSetExperienceLevel(int level, CallbackInfo info) {
-
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.getEntityPos(), getEntityWorld().getRegistryKey().getValue().toString());
-
-        if (region == null || !region.isRewind) {
-            long time = region == null ? this.getEntityWorld().getTime() : region.time;
-
-            MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.EXP_UPDATE, this.getEntityWorld().getRegistryKey(), this.getEntityPos(), this.getUuid(), totalExperience, experienceLevel);
-
-            RewindEngine.remember(this.getEntityWorld().getRegistryKey().getValue().toString(), time, memory);
-
-        }
-
-
+        snapshotExperience();
     }
 
-    @Inject(at = @At(value = "HEAD"), method = "addExperienceLevels")
+    @Inject(at = @At("HEAD"), method = "giveExperienceLevels")
     private void onAddExperienceLevels(int levels, CallbackInfo info) {
-
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.getEntityPos(), getEntityWorld().getRegistryKey().getValue().toString());
-
-        if (region == null || !region.isRewind) {
-            long time = region == null ? this.getEntityWorld().getTime() : region.time;
-
-            MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.EXP_UPDATE, this.getEntityWorld().getRegistryKey(), this.getEntityPos(), this.getUuid(), totalExperience, experienceLevel);
-
-            RewindEngine.remember(this.getEntityWorld().getRegistryKey().getValue().toString(), time, memory);
-
-        }
-
-
+        snapshotExperience();
     }
 
-
-    @Inject(at = @At(value = "HEAD"), method = "setExperiencePoints")
+    @Inject(at = @At("HEAD"), method = "setExperiencePoints")
     private void onSetExperiencePoints(int exp, CallbackInfo info) {
+        snapshotExperience();
+    }
 
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.getEntityPos(), getEntityWorld().getRegistryKey().getValue().toString());
+    @Inject(at = @At("HEAD"), method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FFZ)Z")
+    private void onMoveToWorld(
+            ServerLevel level,
+            double destX,
+            double destY,
+            double destZ,
+            Set<Relative> relatives,
+            float yaw,
+            float pitch,
+            boolean resetCamera,
+            CallbackInfoReturnable<Boolean> info
+    ) {
+        if (level.dimension().equals(this.level().dimension())) {
+            return;
+        }
+
+        String dimension = this.level().dimension().identifier().toString();
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.position(), dimension);
 
         if (region == null || !region.isRewind) {
-            long time = region == null ? this.getEntityWorld().getTime() : region.time;
+            long time = region == null ? this.level().getGameTime() : region.time;
+            MemoryBundle memory = new MemoryBundle(
+                    MemoryBundle.MemoryType.PLAYER_DIMENSION_UPDATE,
+                    this.level().dimension(),
+                    this.position(),
+                    this.getUUID()
+            );
 
-            MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.EXP_UPDATE, this.getEntityWorld().getRegistryKey(), this.getEntityPos(), this.getUuid(), totalExperience, experienceLevel);
-
-            RewindEngine.remember(this.getEntityWorld().getRegistryKey().getValue().toString(), time, memory);
-
+            RewindEngine.remember(dimension, time, memory);
         }
-
-
     }
 
-
-    @Inject(at = @At(value = "HEAD"), method = "teleport")
-    private void onMoveToWorld(ServerWorld world, double destX, double destY, double destZ, Set<PositionFlag> flags, float yaw, float pitch, boolean resetCamera, CallbackInfoReturnable<Boolean> info) {
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.getEntityPos(), world.getRegistryKey().getValue().toString());
-
-        if ((region == null || !region.isRewind) &&
-                world.getRegistryKey() != getEntityWorld().getRegistryKey()) {
-            long time = region == null ? this.getEntityWorld().getTime() : region.time;
-
-            MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.PLAYER_DIMENSION_UPDATE, this.getEntityWorld().getRegistryKey(), this.getEntityPos(), this.getUuid());
-
-            RewindEngine.remember(this.getEntityWorld().getRegistryKey().getValue().toString(), time, memory);
-
-        }
-
-    }
-
-
-    @Inject(at = @At(value = "HEAD"), method = "setCameraEntity")
+    @Inject(at = @At("HEAD"), method = "setCamera")
     private void onSetCameraEntity(Entity entity, CallbackInfo info) {
-
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.getEntityPos(), getEntityWorld().getRegistryKey().getValue().toString());
-
+        String dimension = this.level().dimension().identifier().toString();
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.position(), dimension);
 
         if (region == null || !region.isRewind) {
-
-            UUID cameraEntityUUID = this.getCameraEntity().getUuid();
-            UUID playerEntityUUID = this.getUuid();
+            Entity camera = this.getCamera();
+            UUID cameraEntityUUID = camera.getUUID();
+            UUID playerEntityUUID = this.getUUID();
 
             if (!cameraEntityUUID.equals(playerEntityUUID)) {
-                long time = region == null ? getEntityWorld().getTime() : region.time;
+                long time = region == null ? this.level().getGameTime() : region.time;
+                MemoryBundle memory = new MemoryBundle(
+                        MemoryBundle.MemoryType.SET_CAMERA_ENTITY,
+                        this.level().dimension(),
+                        this.position(),
+                        cameraEntityUUID,
+                        playerEntityUUID
+                );
 
-                MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.SET_CAMERA_ENTITY, getEntityWorld().getRegistryKey(), this.getEntityPos(), cameraEntityUUID, playerEntityUUID);
-
-                //TemporalDisjunctionMod.LOGGER.info("set camera entity memory saved");
-                RewindEngine.remember(getEntityWorld().getRegistryKey().getValue().toString(), time, memory);
+                RewindEngine.remember(dimension, time, memory);
             }
         }
     }
 
     @Redirect(
-            method = "trySleep",
+            method = "startSleepInBed",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/server/world/ServerWorld;getEnvironmentAttributes()Lnet/minecraft/world/attribute/WorldEnvironmentAttributeAccess;"
+                    target = "Lnet/minecraft/server/level/ServerLevel;environmentAttributes()Lnet/minecraft/world/attribute/EnvironmentAttributeSystem;"
             )
     )
-    private WorldEnvironmentAttributeAccess modifySleepEnvironmentAttributes(ServerWorld world, BlockPos pos) {
+    private EnvironmentAttributeSystem modifySleepEnvironmentAttributes(ServerLevel level, BlockPos pos) {
         DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(
-                new Vec3d(pos.getX(), pos.getY(), pos.getZ()),
-                world.getRegistryKey().getValue().toString()
+                Vec3.atLowerCornerOf(pos),
+                level.dimension().identifier().toString()
         );
         if (region == null) {
-            return world.getEnvironmentAttributes();
+            return level.environmentAttributes();
         }
 
-        long regionTime = world.getDimension().hasFixedTime()
-                ? world.getTimeOfDay()
+        long regionTime = level.dimensionType().hasFixedTime()
+                ? level.getOverworldClockTime()
                 : region.timeOfDay % 24000L;
-        return FieldLightingProvider.buildEnvironmentAccess(world, regionTime, region);
+        EnvironmentAttributeSystem.Builder builder = EnvironmentAttributeSystem.builder().addDefaultLayers(level);
+        level.dimensionType().timelines().forEach(timeline -> builder.addTimelineLayer(timeline, clock -> regionTime));
+        return builder.build();
     }
 
     @Redirect(
-            method = "trySleep",
+            method = "startSleepInBed",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/attribute/BedRule;canSleep(Lnet/minecraft/world/World;)Z"
+                    target = "Lnet/minecraft/world/attribute/BedRule;canSleep(Lnet/minecraft/world/level/Level;)Z"
             )
     )
-    private boolean modifyCanSleep(BedRule bedRule, World world, BlockPos pos) {
-        BedRule.Condition condition = bedRule.canSleep();
-        if (condition == BedRule.Condition.ALWAYS) {
-            return true;
-        }
-        if (condition == BedRule.Condition.NEVER) {
-            return false;
-        }
-        return isRegionNightForSleep(world, pos);
+    private boolean modifyCanSleep(BedRule bedRule, Level level, BlockPos pos) {
+        return testBedRule(bedRule.canSleep(), level, pos);
     }
 
     @Redirect(
-            method = "trySleep",
+            method = "startSleepInBed",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/attribute/BedRule;canSetSpawn(Lnet/minecraft/world/World;)Z"
+                    target = "Lnet/minecraft/world/attribute/BedRule;canSetSpawn(Lnet/minecraft/world/level/Level;)Z"
             )
     )
-    private boolean modifyCanSetSpawn(BedRule bedRule, World world, BlockPos pos) {
-        BedRule.Condition condition = bedRule.canSetSpawn();
-        if (condition == BedRule.Condition.ALWAYS) {
-            return true;
-        }
-        if (condition == BedRule.Condition.NEVER) {
-            return false;
-        }
-        return isRegionNightForSleep(world, pos);
+    private boolean modifyCanSetSpawn(BedRule bedRule, Level level, BlockPos pos) {
+        return testBedRule(bedRule.canSetSpawn(), level, pos);
     }
-
-    @Unique
-    private boolean isRegionNightForSleep(World world, BlockPos pos) {
-        if (!(world instanceof ServerWorld serverWorld)) {
-            return world.isNight();
-        }
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(
-                new Vec3d(pos.getX(), pos.getY(), pos.getZ()),
-                world.getRegistryKey().getValue().toString()
-        );
-        if (region == null) {
-            return world.isNight();
-        }
-        if (serverWorld.getDimension().hasFixedTime()) {
-            return false;
-        }
-        if (region.isThundering(serverWorld.getDimension())) {
-            return true;
-        }
-        return !region.isDay(serverWorld.getDimension());
-    }
-
-    @Unique
-    private boolean isInsideSomeField = false;
 
     @Override
     public boolean isInsideSomeField() {
         return isInsideSomeField;
     }
 
-    @Inject(at = @At(value = "HEAD"), method = "tick")
+    @Inject(at = @At("HEAD"), method = "tick")
     private void onTick(CallbackInfo info) {
+        ServerLevel level = this.level();
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(
+                this.position(),
+                level.dimension().identifier().toString()
+        );
 
-
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.getEntityPos(), getEntityWorld().getRegistryKey().getValue().toString());
-
-
-        if (region != null && (lastEnteredRegion == null || !lastEnteredRegion.equals(region)) && !this.getEntityWorld().isClient()) {
-
+        if (region != null && (lastEnteredRegion == null || !lastEnteredRegion.equals(region))) {
             Entity thisEntity = this;
-            if (lastEnteredRegion != null)
+            if (lastEnteredRegion != null) {
                 lastEnteredRegion.onLeaveRegion(thisEntity);
+            }
             lastEnteredRegion = region;
-
-//            if (!this.hasStatusEffect(ModStatusEffects.TEMPORAL_INSULATION))
-                region.onEnterRegion(thisEntity);
-
-//            this.sendMessage(new LiteralText("Entered a quantum region"),false);
+            region.onEnterRegion(thisEntity);
             isInsideSomeField = true;
-
-        } else if (region == null && lastEnteredRegion != null && !this.getEntityWorld().isClient()) {
+            TemporalDisjunctionUnit.sendTimeSync((ServerPlayer) (Object) this);
+        } else if (region == null && lastEnteredRegion != null) {
             Entity thisEntity = this;
-//            if (!this.hasStatusEffect(ModStatusEffects.TEMPORAL_INSULATION))
-                lastEnteredRegion.onLeaveRegion(thisEntity);
+            lastEnteredRegion.onLeaveRegion(thisEntity);
             lastEnteredRegion = null;
             isInsideSomeField = false;
-//            this.sendMessage(new LiteralText("Left a quantum region"),false);
-
-
-
+            TemporalDisjunctionUnit.sendTimeSync((ServerPlayer) (Object) this);
         }
-
-
     }
 
-    @Inject(at = @At(value = "HEAD"), method = "setSpawnPoint")
-    private void onSetSpawnPoint(ServerPlayerEntity.Respawn respawn, boolean sendMessage, CallbackInfo info) {
-        //TemporalDisjunctionMod.LOGGER.info("set player spawn point event fired!");
+    @Inject(at = @At("HEAD"), method = "setRespawnPosition")
+    private void onSetSpawnPoint(ServerPlayer.RespawnConfig respawnConfig, boolean sendMessage, CallbackInfo info) {
+        if (RewindEngine.isReplaying()) {
+            return;
+        }
 
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(getEntityPos(), getEntityWorld().getRegistryKey().getValue().toString());
+        String dimension = this.level().dimension().identifier().toString();
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.position(), dimension);
 
         if (region == null || !region.isRewind) {
-            long time = region == null ? this.getEntityWorld().getTime() : region.time;
+            long time = region == null ? this.level().getGameTime() : region.time;
+            ServerPlayer.RespawnConfig oldRespawn = getRespawnConfig();
 
-            ServerPlayerEntity.Respawn oldRespawn = getRespawn();
+            MemoryBundle memory = new MemoryBundle(
+                    MemoryBundle.MemoryType.SET_PLAYER_SPAWN,
+                    this.level().dimension(),
+                    this.getUUID(),
+                    respawnConfig,
+                    oldRespawn,
+                    sendMessage
+            );
 
-            MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.SET_PLAYER_SPAWN, getEntityWorld().getRegistryKey(), this.getUuid(), oldRespawn, sendMessage);
-
-            RewindEngine.remember(getEntityWorld().getRegistryKey().getValue().toString(), time, memory);
+            RewindEngine.remember(dimension, time, memory);
         }
-
     }
 
+    @Unique
+    private void snapshotExperience() {
+        String dimension = this.level().dimension().identifier().toString();
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.position(), dimension);
 
+        if (region == null || !region.isRewind) {
+            long time = region == null ? this.level().getGameTime() : region.time;
+            MemoryBundle memory = new MemoryBundle(
+                    MemoryBundle.MemoryType.EXP_UPDATE,
+                    this.level().dimension(),
+                    this.position(),
+                    this.getUUID(),
+                    totalExperience,
+                    experienceLevel
+            );
+
+            RewindEngine.remember(dimension, time, memory);
+        }
+    }
+
+    @Unique
+    private boolean testBedRule(BedRule.Rule rule, Level level, BlockPos pos) {
+        if (rule == BedRule.Rule.ALWAYS) {
+            return true;
+        }
+        if (rule == BedRule.Rule.NEVER) {
+            return false;
+        }
+
+        return isRegionNightForSleep(level, pos);
+    }
+
+    @Unique
+    private boolean isRegionNightForSleep(Level level, BlockPos pos) {
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(
+                Vec3.atLowerCornerOf(pos),
+                level.dimension().identifier().toString()
+        );
+        if (region == null || !(level instanceof ServerLevel serverLevel)) {
+            return BedRule.Rule.WHEN_DARK.test(level);
+        }
+        if (serverLevel.dimensionType().hasFixedTime()) {
+            return false;
+        }
+        if (region.isThundering(serverLevel.dimensionType())) {
+            return true;
+        }
+        return !region.isDay(serverLevel.dimensionType());
+    }
 }

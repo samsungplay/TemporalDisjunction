@@ -1,10 +1,9 @@
 package com.infiniteplay.temporaldisjunction;
 
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.core.BlockPos;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.level.Level;
 
 import java.util.UUID;
 
@@ -27,9 +26,9 @@ public class ModUtils {
         }
     }
 
-    public static void playSound(World world, SoundEvent sound, BlockPos pos) {
-        if (world != null && !world.isClient())
-            world.playSound(null, pos, sound, SoundCategory.PLAYERS, 1.0f, 1.0f);
+    public static void playSound(Level world, SoundEvent sound, BlockPos pos) {
+        if (world != null && !world.isClientSide())
+            world.playSound(null, pos, sound, SoundSource.PLAYERS, 1.0f, 1.0f);
 
     }
 

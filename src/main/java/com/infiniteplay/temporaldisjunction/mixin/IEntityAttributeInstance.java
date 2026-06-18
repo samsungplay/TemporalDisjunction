@@ -1,27 +1,27 @@
 package com.infiniteplay.temporaldisjunction.mixin;
 
-import net.minecraft.entity.attribute.EntityAttribute;
-import net.minecraft.entity.attribute.EntityAttributeInstance;
-import net.minecraft.entity.attribute.EntityAttributeModifier;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.Holder;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 import java.util.Map;
 import java.util.function.Consumer;
 
-@Mixin(EntityAttributeInstance.class)
+@Mixin(AttributeInstance.class)
 public interface IEntityAttributeInstance {
-    @Accessor
-    Consumer<EntityAttributeInstance> getUpdateCallback();
+    @Accessor("onDirty")
+    Consumer<AttributeInstance> getUpdateCallback();
 
-    @Accessor
-    Map<Identifier, EntityAttributeModifier> getPersistentModifiers();
+    @Accessor("permanentModifiers")
+    Map<Identifier, AttributeModifier> getPersistentModifiers();
 
-    @Accessor
+    @Accessor("baseValue")
     double getBaseValue();
 
-    @Accessor
-    RegistryEntry<EntityAttribute> getType();
+    @Accessor("attribute")
+    Holder<Attribute> getType();
 }

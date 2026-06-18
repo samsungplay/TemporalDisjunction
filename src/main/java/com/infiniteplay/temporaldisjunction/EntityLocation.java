@@ -1,22 +1,22 @@
 package com.infiniteplay.temporaldisjunction;
 
-import net.minecraft.util.math.Vec2f;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
 
 public class EntityLocation {
 
-    private Vec3d posVector;
-    private Vec2f rotationVector;
+    private Vec3 posVector;
+    private Vec2 rotationVector;
 
-    public Vec3d getPosVector() {
+    public Vec3 getPosVector() {
         return posVector;
     }
 
-    public Vec2f getRotationVector() {
+    public Vec2 getRotationVector() {
         return rotationVector;
     }
 
-    public EntityLocation(Vec3d posVector, Vec2f rotationVector) {
+    public EntityLocation(Vec3 posVector, Vec2 rotationVector) {
         this.posVector = posVector;
         this.rotationVector = rotationVector;
     }

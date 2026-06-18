@@ -3,53 +3,56 @@ package com.infiniteplay.temporaldisjunction.mixin.client;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionMod;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionModClient;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnitClient;
+import com.infiniteplay.temporaldisjunction.ClientRewindSoundManager;
 import com.infiniteplay.temporaldisjunction.packets.WriteMemoryC2SPacket;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import io.netty.buffer.Unpooled;
 import net.minecraft.client.*;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gl.Framebuffer;
-import net.minecraft.client.gl.GlTimer;
-import net.minecraft.client.gui.hud.DebugHud;
-import net.minecraft.client.gui.hud.InGameHud;
-import net.minecraft.client.gui.screen.*;
-import net.minecraft.client.gui.screen.ingame.*;
-import net.minecraft.client.gui.screen.world.LevelLoadingScreen;
-import net.minecraft.client.network.ClientPlayNetworkHandler;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.network.ClientPlayerInteractionManager;
-import net.minecraft.client.network.message.MessageHandler;
-import net.minecraft.client.option.GameOptions;
-import net.minecraft.client.option.InactivityFpsLimiter;
-import net.minecraft.client.particle.ParticleManager;
-import net.minecraft.client.render.*;
-import net.minecraft.client.sound.MusicTracker;
-import net.minecraft.client.sound.SoundManager;
-import net.minecraft.client.texture.TextureManager;
-import net.minecraft.client.toast.ToastManager;
-import net.minecraft.client.toast.TutorialToast;
-import net.minecraft.client.tutorial.TutorialManager;
-import net.minecraft.client.util.Window;
-import net.minecraft.client.util.tracy.TracyFrameCapturer;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.network.ClientConnection;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.server.integrated.IntegratedServer;
-import net.minecraft.sound.SoundCategory;
+import net.minecraft.client.gui.Font;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.systems.TimerQuery;
+import net.minecraft.client.gui.components.DebugScreenOverlay;
+import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.screens.*;
+import net.minecraft.client.gui.screens.inventory.*;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.multiplayer.MultiPlayerGameMode;
+import net.minecraft.client.multiplayer.chat.ChatListener;
+import net.minecraft.client.Options;
+import com.mojang.blaze3d.platform.FramerateLimitTracker;
+import net.minecraft.client.particle.ParticleEngine;
+import net.minecraft.client.renderer.*;
+import net.minecraft.client.sounds.MusicManager;
+import net.minecraft.client.sounds.SoundManager;
+import net.minecraft.client.renderer.texture.TextureManager;
+import net.minecraft.client.gui.components.toasts.ToastManager;
+import net.minecraft.client.gui.components.toasts.TutorialToast;
+import net.minecraft.client.tutorial.Tutorial;
+import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.TracyFrameCapture;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.network.Connection;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Util;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.profiler.*;
-import net.minecraft.util.thread.ReentrantThreadExecutor;
-import net.minecraft.world.tick.TickManager;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.profiling.*;
+import net.minecraft.util.profiling.metrics.profiling.MetricsRecorder;
+import net.minecraft.util.thread.ReentrantBlockableEventLoop;
+import net.minecraft.world.TickRateManager;
 import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArgs;
@@ -60,39 +63,38 @@ import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 
-@Mixin(MinecraftClient.class)
-public abstract class MinecraftClientMixin extends ReentrantThreadExecutor<Runnable> {
+@Mixin(Minecraft.class)
+public abstract class MinecraftClientMixin extends ReentrantBlockableEventLoop<Runnable> {
     @Shadow
     @Final
     private Window window;
 
-    public MinecraftClientMixin(String string) {
-        super(string);
-    }
 
     private static int currentFps;
 
-    @Shadow
-    public abstract void scheduleStop();
 
     @Shadow
-    private @Nullable CompletableFuture<Void> resourceReloadFuture;
+    private @Nullable CompletableFuture<Void> pendingReload;
+
+    public MinecraftClientMixin(String name, boolean propagatesCrashes) {
+        super(name, propagatesCrashes);
+    }
 
     @Shadow
-    public abstract CompletableFuture<Void> reloadResources();
+    public abstract CompletableFuture<Void> reloadResourcePacks();
 
  
 
     @Shadow
     @Final
-    private RenderTickCounter.Dynamic renderTickCounter;
+    private DeltaTracker.Timer deltaTracker;
 
     @Shadow
     public abstract void tick();
 
     @Shadow
     @Final
-    public Mouse mouse;
+    public MouseHandler mouseHandler;
 
     @Shadow
     @Final
@@ -104,13 +106,11 @@ public abstract class MinecraftClientMixin extends ReentrantThreadExecutor<Runna
 
     @Shadow
     @Final
-    private Framebuffer framebuffer;
+    private RenderTarget mainRenderTarget;
+
 
     @Shadow
-    public boolean skipGameRender;
-
-    @Shadow
-    private boolean paused;
+    private boolean pause;
 
 
     @Shadow
@@ -119,68 +119,49 @@ public abstract class MinecraftClientMixin extends ReentrantThreadExecutor<Runna
 
 
     @Shadow
-    public abstract Framebuffer getFramebuffer();
+    public abstract RenderTarget getMainRenderTarget();
 
-
-    @Shadow
-    private int fpsCounter;
-
-    @Shadow
-    public abstract boolean isIntegratedServerRunning();
 
     @Shadow
     @Nullable
-    public Screen currentScreen;
+    public Screen screen;
 
     @Shadow
     private @Nullable Overlay overlay;
 
-    @Shadow
-    private @Nullable IntegratedServer server;
-
-
-    @Shadow
-    private long lastMetricsSampleTime;
-
-    @Shadow
-    private long nextDebugInfoUpdateTime;
-
 
 
     @Shadow
     @Final
-    public GameOptions options;
+    public Options options;
 
 
     @Shadow
-    protected abstract void render(boolean tick);
-
-    @Shadow
-    private int itemUseCooldown;
+    private int rightClickDelay;
 
     @Shadow
     @Nullable
-    public ClientPlayerEntity player;
+    public LocalPlayer player;
 
     @Shadow
     @Final
-    public InGameHud inGameHud;
+    public Gui gui;
 
     @Shadow
     @Final
-    private TutorialManager tutorialManager;
+    private Tutorial tutorial;
 
     @Shadow
     @Nullable
-    public ClientWorld world;
+    public ClientLevel level;
 
     @Shadow
     @Nullable
-    public HitResult crosshairTarget;
+    public HitResult hitResult;
 
     @Shadow
     @Nullable
-    public ClientPlayerInteractionManager interactionManager;
+    public MultiPlayerGameMode gameMode;
 
     @Shadow
     @Final
@@ -188,33 +169,30 @@ public abstract class MinecraftClientMixin extends ReentrantThreadExecutor<Runna
 
 
     @Shadow
-    protected int attackCooldown;
+    protected int missTime;
 
     @Shadow
-    protected abstract void handleInputEvents();
-
-    @Shadow
-    @Final
-    public WorldRenderer worldRenderer;
+    private void handleKeybinds() {
+    }
 
     @Shadow
     @Final
-    private MusicTracker musicTracker;
+    public LevelRenderer levelRenderer;
 
     @Shadow
     @Final
-    public ParticleManager particleManager;
-
-    @Shadow
-    private @Nullable ClientConnection integratedServerConnection;
+    private MusicManager musicManager;
 
     @Shadow
     @Final
-    public Keyboard keyboard;
-
+    public ParticleEngine particleEngine;
 
     @Shadow
-    protected abstract boolean isConnectedToServer();
+    private @Nullable Connection pendingConnection;
+
+    @Shadow
+    @Final
+    public KeyboardHandler keyboardHandler;
 
     @Shadow
     private @Nullable TutorialToast socialInteractionsToast;
@@ -225,56 +203,55 @@ public abstract class MinecraftClientMixin extends ReentrantThreadExecutor<Runna
 
 
     @Shadow
-    private Recorder recorder;
+    private MetricsRecorder metricsRecorder;
 
     @Shadow
-    private double gpuUtilizationPercentage;
-
-    @Shadow
-    @Nullable
-    private GlTimer.Query currentGlTimerQuery;
-
-    @Shadow
-    private long metricsSampleDuration;
-
-    @Shadow
-    private long uptimeInTicks;
-
-    @Shadow
-    @Final
-    private MessageHandler messageHandler;
-
-
-    @Shadow
-    public abstract DebugHud getDebugHud();
-
-    @Shadow
-    @Final
-    public TextRenderer textRenderer;
+    private double gpuUtilization;
 
     @Shadow
     @Nullable
-    public abstract ClientPlayNetworkHandler getNetworkHandler();
+    private TimerQuery.FrameProfile currentFrameProfile;
+
+
 
     @Shadow
-    private long renderTime;
+    private long clientTickCount;
+
+    @Shadow
+    @Final
+    private ChatListener chatListener;
+
+
+    @Shadow
+    public abstract DebugScreenOverlay getDebugOverlay();
+
+    @Shadow
+    @Final
+    public Font font;
+
+    @Shadow
+    @Nullable
+    public abstract ClientPacketListener getConnection();
+
+    @Shadow
+    private long frameTimeNs;
 
     @Shadow
     @Final
     @Nullable
-    private TracyFrameCapturer tracyFrameCapturer;
+    private TracyFrameCapture tracyFrameCapture;
 
     @Shadow
     @Final
-    private InactivityFpsLimiter inactivityFpsLimiter;
+    private FramerateLimitTracker framerateLimitTracker;
 
 
-    @Inject(at = @At(value = "HEAD"), method = "disconnect(Lnet/minecraft/client/gui/screen/Screen;ZZ)V")
+    @Inject(at = @At(value = "HEAD"), method = "disconnect(Lnet/minecraft/client/gui/screens/Screen;ZZ)V")
     private void onDisconnect(Screen screen, boolean bl, boolean bl2, CallbackInfo info) {
         clearClientState();
     }
 
-    @Inject(at = @At(value = "HEAD"), method = "disconnect(Lnet/minecraft/client/gui/screen/Screen;Z)V")
+    @Inject(at = @At(value = "HEAD"), method = "disconnect(Lnet/minecraft/client/gui/screens/Screen;Z)V")
     private void onDisconnect(Screen screen, boolean bl, CallbackInfo info) {
         clearClientState();
     }
@@ -284,10 +261,7 @@ public abstract class MinecraftClientMixin extends ReentrantThreadExecutor<Runna
         TemporalDisjunctionUnitClient.dimensionRegionsClientMap.clear();
         TemporalDisjunctionUnitClient.clientIndex.clear();
         TemporalDisjunctionMod.soundDurationMap.clear();
-        TemporalDisjunctionModClient.soundRewindPointsMap.clear();
-        TemporalDisjunctionModClient.soundSeekMap.clear();
-        TemporalDisjunctionModClient.soundForwardPointsMap.clear();
-        TemporalDisjunctionModClient.loopingSoundPrevIsRewindMap.clear();
+        ClientRewindSoundManager.clear();
     }
 //
     @Inject(at = @At(value = "HEAD"), method = "setScreen", cancellable = true)
@@ -295,38 +269,38 @@ public abstract class MinecraftClientMixin extends ReentrantThreadExecutor<Runna
 
         if (screen == null && player != null) {
 
-            if (this.currentScreen instanceof SignEditScreen) {
+            if (this.screen instanceof SignEditScreen) {
                 //TemporalDisjunctionMod.LOGGER.info("sign screen close!");
-                PacketByteBuf packet = PacketByteBufs.create();
-                packet.writeString("sign_close");
-                packet.writeString(player.getEntityWorld().getRegistryKey().getValue().toString());
-                packet.writeDouble(player.getEntityPos().x);
-                packet.writeDouble(player.getEntityPos().y);
-                packet.writeDouble(player.getEntityPos().z);
-                packet.writeUuid(player.getUuid());
-                packet.writeBlockPos(((IAbstractSignEditScreen) currentScreen).getBlockEntity().getPos());
+                FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+                packet.writeUtf("sign_close");
+                packet.writeUtf(player.level().dimension().identifier().toString());
+                packet.writeDouble(player.position().x);
+                packet.writeDouble(player.position().y);
+                packet.writeDouble(player.position().z);
+                packet.writeUUID(player.getUUID());
+                packet.writeBlockPos(((IAbstractSignEditScreen) this.screen).getBlockEntity().getBlockPos());
                 ClientPlayNetworking.send(new WriteMemoryC2SPacket(packet));
                 ;
             } else {
 
                 //TemporalDisjunctionMod.LOGGER.info("client screen close!");
-                PacketByteBuf packet = PacketByteBufs.create();
-                packet.writeString("client_close");
-                packet.writeString(player.getEntityWorld().getRegistryKey().getValue().toString());
-                packet.writeDouble(player.getEntityPos().x);
-                packet.writeDouble(player.getEntityPos().y);
-                packet.writeDouble(player.getEntityPos().z);
-                packet.writeUuid(player.getUuid());
-                if (currentScreen instanceof CreativeInventoryScreen) {
-                    packet.writeString("creativeinventory_screen");
+                FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+                packet.writeUtf("client_close");
+                packet.writeUtf(player.level().dimension().identifier().toString());
+                packet.writeDouble(player.position().x);
+                packet.writeDouble(player.position().y);
+                packet.writeDouble(player.position().z);
+                packet.writeUUID(player.getUUID());
+                if (this.screen instanceof CreativeModeInventoryScreen) {
+                    packet.writeUtf("creativeinventory_screen");
                     ClientPlayNetworking.send(new WriteMemoryC2SPacket(packet));
-                } else if (currentScreen instanceof InventoryScreen) {
-                    packet.writeString("inventory_screen");
+                } else if (this.screen instanceof InventoryScreen) {
+                    packet.writeUtf("inventory_screen");
                     ClientPlayNetworking.send(new WriteMemoryC2SPacket(packet));
 
-                } else if (currentScreen instanceof StructureBlockScreen) {
-                    packet.writeString("structureblock_screen");
-                    packet.writeBlockPos(((IStructureBlockScreen) currentScreen).getStructureBlock().getPos());
+                } else if (this.screen instanceof StructureBlockEditScreen) {
+                    packet.writeUtf("structureblock_screen");
+                    packet.writeBlockPos(((IStructureBlockScreen) this.screen).getStructureBlock().getBlockPos());
                     ClientPlayNetworking.send(new WriteMemoryC2SPacket(packet));
                 }
 
@@ -336,16 +310,16 @@ public abstract class MinecraftClientMixin extends ReentrantThreadExecutor<Runna
 
         } else if (player != null) {
 
-            if ((!(screen instanceof HandledScreen) && !(screen instanceof TitleScreen) && !(screen instanceof LevelLoadingScreen)) || (screen instanceof CreativeInventoryScreen) || (screen instanceof InventoryScreen)) {
+            if ((!(screen instanceof AbstractContainerScreen) && !(screen instanceof TitleScreen) && !(screen instanceof LevelLoadingScreen)) || (screen instanceof CreativeModeInventoryScreen) || (screen instanceof InventoryScreen)) {
 
 
-                PacketByteBuf packet = PacketByteBufs.create();
-                packet.writeString("client_open");
-                packet.writeString(player.getEntityWorld().getRegistryKey().getValue().toString());
-                packet.writeDouble(player.getEntityPos().x);
-                packet.writeDouble(player.getEntityPos().y);
-                packet.writeDouble(player.getEntityPos().z);
-                packet.writeUuid(player.getUuid());
+                FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+                packet.writeUtf("client_open");
+                packet.writeUtf(player.level().dimension().identifier().toString());
+                packet.writeDouble(player.position().x);
+                packet.writeDouble(player.position().y);
+                packet.writeDouble(player.position().z);
+                packet.writeUUID(player.getUUID());
                 ClientPlayNetworking.send(new WriteMemoryC2SPacket(packet));
                 ;
 
@@ -357,11 +331,11 @@ public abstract class MinecraftClientMixin extends ReentrantThreadExecutor<Runna
 
 
     @ModifyExpressionValue(
-            method = "render",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/RenderTickCounter$Dynamic;beginRenderTick(JZ)I")
+            method = "runTick",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/DeltaTracker$Timer;advanceGameTime(J)I")
     )
     private int modifyBeginRenderTick(int original) {
-        long currentTime = Util.getMeasuringTimeMs();
+        long currentTime = Util.getMillis();
         TemporalDisjunctionUnitClient.updateRenderTickerCounters(currentTime);
         TemporalDisjunctionMod.i = original;
 
@@ -370,7 +344,7 @@ public abstract class MinecraftClientMixin extends ReentrantThreadExecutor<Runna
     }
 
     @ModifyExpressionValue(
-            method = "render",
+            method = "runTick",
             at = @At(value = "INVOKE", target = "Ljava/lang/Math;min(II)I")
     )
     private int modifyMathMin(int original) {
@@ -379,8 +353,8 @@ public abstract class MinecraftClientMixin extends ReentrantThreadExecutor<Runna
 
 
     @ModifyVariable(
-            method = "render",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/MinecraftClient;tick()V"),
+            method = "runTick",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;tick()V"),
             index = 4
     )
     private int onBeforeTick(int value) {
@@ -395,9 +369,7 @@ public abstract class MinecraftClientMixin extends ReentrantThreadExecutor<Runna
             method = "tick"
     )
     private void onTickStart(CallbackInfo ci) {
-        boolean shouldPlayerPosTick = (player != null && TemporalDisjunctionUnitClient.shouldTickClient(TemporalDisjunctionMod.currentRenderK, player.getEntityPos()));
-        boolean isPlayerImmune = (player != null && TemporalDisjunctionUnitClient.isPlayerImmune(player) && TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i);
-        shouldLocalTick.set(shouldPlayerPosTick || isPlayerImmune || (player == null && TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i));
+        shouldLocalTick.set(TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i);
     }
 
     @Inject(
@@ -410,186 +382,222 @@ public abstract class MinecraftClientMixin extends ReentrantThreadExecutor<Runna
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/MinecraftClient;uptimeInTicks:J",
+            at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;clientTickCount:J",
                     opcode = Opcodes.PUTFIELD)
     )
-    private boolean modifyIncrementUptimeInTicks(MinecraftClient instance, long value) {
-        return shouldLocalTick.get();
+    private boolean modifyIncrementUptimeInTicks(Minecraft instance, long value) {
+        return Boolean.TRUE.equals(shouldLocalTick.get());
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/tick/TickManager;step()V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/TickRateManager;tick()V")
     )
-    private boolean modifyTickManagerStep(TickManager instance) {
-        return shouldLocalTick.get();
+    private boolean modifyTickManagerStep(TickRateManager instance) {
+        return Boolean.TRUE.equals(shouldLocalTick.get());
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/MinecraftClient;itemUseCooldown:I",
+            at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;rightClickDelay:I",
                     opcode = Opcodes.PUTFIELD)
     )
-    private boolean modifyDecrementItemUseCooldown(MinecraftClient instance, int value) {
-        return shouldLocalTick.get();
+    private boolean modifyDecrementItemUseCooldown(Minecraft instance, int value) {
+        return Boolean.TRUE.equals(shouldLocalTick.get());
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/hud/InGameHud;tick(Z)V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;tick(Z)V")
     )
-    private boolean modifyInGameHudTick(InGameHud instance, boolean paused) {
-        return shouldLocalTick.get();
+    private boolean modifyGuiTick(Gui instance, boolean paused) {
+        return Boolean.TRUE.equals(shouldLocalTick.get());
     }
 
     @WrapWithCondition(
             method="tick",
-            at=@At(value="INVOKE", target="Lnet/minecraft/client/render/GameRenderer;updateCrosshairTarget(F)V")
+            at=@At(value="INVOKE", target="Lnet/minecraft/client/Minecraft;pick(F)V")
     )
-    private boolean modifyUpdateCrosshairTarget(GameRenderer instance, float tickProgress) {
-        return shouldLocalTick.get();
+    private boolean modifyPick(Minecraft instance, float tickProgress) {
+        return Boolean.TRUE.equals(shouldLocalTick.get());
     }
 
     @WrapWithCondition(
             method="tick",
-            at= @At(value = "INVOKE", target = "Lnet/minecraft/client/tutorial/TutorialManager;tick(Lnet/minecraft/client/world/ClientWorld;Lnet/minecraft/util/hit/HitResult;)V")
+            at= @At(value = "INVOKE", target = "Lnet/minecraft/client/tutorial/Tutorial;onLookAt(Lnet/minecraft/client/multiplayer/ClientLevel;Lnet/minecraft/world/phys/HitResult;)V")
     )
-    private boolean modifyTutorialManagerTick(TutorialManager instance, ClientWorld world, HitResult hitResult) {
+    private boolean modifyTutorialTick(Tutorial instance, ClientLevel level, HitResult hitResult) {
 
-        return shouldLocalTick.get();
+        return Boolean.TRUE.equals(shouldLocalTick.get());
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerInteractionManager;tick()V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;tick()V")
     )
-    private boolean modifyInteractionManagerTick(ClientPlayerInteractionManager instance) {
-        return shouldLocalTick.get();
+    private boolean modifyInteractionManagerTick(MultiPlayerGameMode instance) {
+        return Boolean.TRUE.equals(shouldLocalTick.get());
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screen/Screen;tick()V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/Screen;tick()V")
     )
     private boolean modifyScreenTick(Screen instance) {
 
-        return shouldLocalTick.get();
+        return Boolean.TRUE.equals(shouldLocalTick.get());
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/hud/InGameHud;resetDebugHudChunk()V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;clearCache()V")
     )
-    private boolean modifyResetDebugChunk(InGameHud instance) {
+    private boolean modifyResetDebugChunk(Gui instance) {
         return TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i;
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/MinecraftClient;handleInputEvents()V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;handleKeybinds()V")
     )
-    private boolean modifyHandleInputEvents(MinecraftClient instance) {
-        return TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i;
+    private boolean modifyHandleInputEvents(Minecraft instance) {
+        if (this.player == null) {
+            return TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i;
+        }
+        if (TemporalDisjunctionUnitClient.isPlayerImmune(this.player)) {
+            return TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i;
+        }
+        return TemporalDisjunctionUnitClient.shouldTickClient(TemporalDisjunctionMod.currentRenderK, this.player.position());
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/MinecraftClient;attackCooldown:I", opcode = Opcodes.PUTFIELD, ordinal = 1)
+            at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;missTime:I", opcode = Opcodes.PUTFIELD, ordinal = 1)
     )
-    private boolean modifyDecrementAttackCooldown(MinecraftClient instance, int value) {
-        return shouldLocalTick.get();
+    private boolean modifyDecrementAttackCooldown(Minecraft instance, int value) {
+        return Boolean.TRUE.equals(shouldLocalTick.get());
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/GameRenderer;tick()V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;tick()V")
     )
     private boolean modifyGameRendererTick(GameRenderer instance) {
-        return shouldLocalTick.get();
+        return Boolean.TRUE.equals(shouldLocalTick.get());
     }
 
 
 
     @WrapWithCondition(
             method="tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sound/MusicTracker;tick()V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/MusicManager;tick()V")
     )
-    private boolean modifyMusicTrackerTick(MusicTracker instance) {
+    private boolean modifyMusicManagerTick(MusicManager instance) {
         return TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i;
     }
 
     @WrapWithCondition(
             method="tick",
-            at=@At(value="INVOKE", target="Lnet/minecraft/client/tutorial/TutorialManager;tick()V")
+            at=@At(value="INVOKE", target="Lnet/minecraft/client/tutorial/Tutorial;tick()V")
     )
-    private boolean modifyTutorialManagerTick(TutorialManager instance) {
-        return shouldLocalTick.get();
+    private boolean modifyTutorialTick(Tutorial instance) {
+        return Boolean.TRUE.equals(shouldLocalTick.get());
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/world/ClientWorld;doRandomBlockDisplayTicks(III)V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientLevel;animateTick(III)V")
     )
-    private boolean modifyDoRandomDisplayTicks(ClientWorld instance, int centerX, int centerY, int centerZ) {
+    private boolean modifyDoRandomDisplayTicks(ClientLevel instance, int centerX, int centerY, int centerZ) {
         return TemporalDisjunctionUnitClient.shouldTickClient(TemporalDisjunctionMod.currentRenderK, new BlockPos(centerX, centerY, centerZ));
     }
 
     @WrapWithCondition(
             method="tick",
-            at= @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayNetworkHandler;sendPacket(Lnet/minecraft/network/packet/Packet;)V")
+            at= @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientPacketListener;send(Lnet/minecraft/network/protocol/Packet;)V")
     )
-    private boolean modifySendClientTickEndPacket(ClientPlayNetworkHandler instance, Packet packet) {
+    private boolean modifySendClientTickEndPacket(ClientPacketListener instance, Packet packet) {
         return Boolean.TRUE.equals(shouldLocalTick.get());
     }
 
     @WrapWithCondition(
             method = "tick",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/network/ClientConnection;tick()V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/network/Connection;tick()V")
     )
-    private boolean modifyClientIntegratedServerTick(ClientConnection instance) {
+    private boolean modifyClientIntegratedServerTick(Connection instance) {
         return Boolean.TRUE.equals(shouldLocalTick.get());
     }
 
     @Inject(
-            method = "render",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/GameRenderer;render(Lnet/minecraft/client/render/RenderTickCounter;Z)V")
+            method = "renderFrame",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;update(Lnet/minecraft/client/DeltaTracker;Z)V")
+    )
+    private void beforeGameRendererUpdate(boolean tick, CallbackInfo ci) {
+        TemporalDisjunctionMod.baseTickProgress = this.deltaTracker.getGameTimeDeltaPartialTick(false);
+    }
+
+    @ModifyArgs(
+            method="renderFrame",
+            at= @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;update(Lnet/minecraft/client/DeltaTracker;Z)V")
+    )
+    private void modifyGameRendererUpdate(Args args) {
+        args.set(0, getPlayerRenderDeltaTracker());
+    }
+
+    @ModifyArgs(
+            method="renderFrame",
+            at= @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;extract(Lnet/minecraft/client/DeltaTracker;Z)V")
+    )
+    private void modifyGameRendererExtract(Args args) {
+        args.set(0, getPlayerRenderDeltaTracker());
+    }
+
+    @Inject(
+            method = "renderFrame",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;render(Lnet/minecraft/client/DeltaTracker;Z)V")
     )
     private void beforeGameRendererRender(boolean tick, CallbackInfo ci) {
-        TemporalDisjunctionMod.baseTickProgress = this.renderTickCounter.getTickProgress(false);
+        TemporalDisjunctionMod.baseTickProgress = this.deltaTracker.getGameTimeDeltaPartialTick(false);
     }
 
     @ModifyArgs(
-            method="render",
-            at= @At(value = "INVOKE", target = "Lnet/minecraft/client/render/GameRenderer;render(Lnet/minecraft/client/render/RenderTickCounter;Z)V")
+            method="renderFrame",
+            at= @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;render(Lnet/minecraft/client/DeltaTracker;Z)V")
     )
     private void modifyGameRendererRender(Args args) {
+        args.set(0, getPlayerRenderDeltaTracker());
+    }
+
+    @Unique
+    private DeltaTracker getPlayerRenderDeltaTracker() {
         if (player != null) {
-            RenderTickCounter regionRenderTickCounter = TemporalDisjunctionUnitClient.getRenderTickCounterOf(player.getEntityPos());
-            if (TemporalDisjunctionUnitClient.isPlayerImmune(player) || regionRenderTickCounter == null) {
-                regionRenderTickCounter = this.renderTickCounter;
+            DeltaTracker regionDeltaTracker = TemporalDisjunctionUnitClient.getRenderTickCounterOf(player.position());
+            if (TemporalDisjunctionUnitClient.isPlayerImmune(player) || regionDeltaTracker == null) {
+                regionDeltaTracker = this.deltaTracker;
             }
-            args.set(0, regionRenderTickCounter);
+            return regionDeltaTracker;
         }
+        return this.deltaTracker;
     }
 
     @ModifyArgs(
-            method="render",
-            at= @At(value = "INVOKE", target = "Lnet/minecraft/client/sound/SoundManager;pauseAllExcept([Lnet/minecraft/sound/SoundCategory;)V")
+            method="runTick",
+            at= @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/SoundManager;pauseAllExcept([Lnet/minecraft/sounds/SoundSource;)V")
     )
     private void modifySoundManagerPauseAllExcept(Args args) {
-        args.set(0, new SoundCategory[]{
-           SoundCategory.MUSIC,
-           SoundCategory.UI,
-           SoundCategory.RECORDS
+        args.set(0, new SoundSource[]{
+           SoundSource.MUSIC,
+           SoundSource.UI,
+           SoundSource.RECORDS
         });
     }
 
     @Inject(
-            method = "render",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/RenderTickCounter$Dynamic;tick(Z)V")
+            method = "runTick",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/DeltaTracker$Timer;updatePauseState(Z)V")
     )
-    private void beforeRenderTickCounterDynamicTick(boolean tick, CallbackInfo ci) {
-        TemporalDisjunctionUnitClient.tickRenderTickerCounters(this.paused);
+    private void beforeDeltaTrackerDynamicTick(boolean tick, CallbackInfo ci) {
+        TemporalDisjunctionUnitClient.tickRenderTickerCounters(this.pause);
     }
 
 

@@ -1,116 +1,236 @@
 package com.infiniteplay.temporaldisjunction.mixin;
 
-import com.infiniteplay.temporaldisjunction.*;
-import net.minecraft.entity.*;
-import net.minecraft.entity.mob.MobEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.world.World;
-import net.minecraft.world.attribute.WorldEnvironmentAttributeAccess;
-import org.jetbrains.annotations.Nullable;
+import com.infiniteplay.temporaldisjunction.DisjunctionField;
+import com.infiniteplay.temporaldisjunction.MemoryBundle;
+import com.infiniteplay.temporaldisjunction.RewindEngine;
+import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnit;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.attribute.EnvironmentAttribute;
+import net.minecraft.world.attribute.EnvironmentAttributeSystem;
+import net.minecraft.world.entity.ai.goal.GoalSelector;
+import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.ConversionParams;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityReference;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Leashable;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.NeutralMob;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.UUID;
 
-@Mixin(MobEntity.class)
+@Mixin(Mob.class)
 public abstract class MobEntityMixin extends LivingEntity implements Leashable {
-
-    @Shadow
-    public abstract void setAiDisabled(boolean aiDisabled);
-
-    @Shadow
-    @Nullable
-    private Leashable.LeashData leashData;
-    private DisjunctionField lastEnteredRegion;
-
-    protected MobEntityMixin(EntityType<? extends LivingEntity> entityType, World world) {
-        super(entityType, world);
+    protected MobEntityMixin(EntityType<? extends LivingEntity> entityType, Level level) {
+        super(entityType, level);
     }
 
-    @Inject(at = @At(value = "HEAD"), method = "isAiDisabled", cancellable = true)
-    private void onIsAIDisabled(CallbackInfoReturnable<Boolean> info) {
-        if(!this.getEntityWorld().isClient()) {
-            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.getEntityPos(), this.getEntityWorld().getRegistryKey().getValue().toString());
-            if (region != null && region.isRewind && !TemporalDisjunctionUnit.isEntityImmune(this)) {
-                info.setReturnValue(true);
+    @Shadow
+    public abstract LivingEntity getTarget();
+
+    @Shadow
+    protected GoalSelector targetSelector;
+
+    @Inject(at = @At("HEAD"), method = "setTarget")
+    private void temporaldisjunction$rememberTargetChange(LivingEntity target, CallbackInfo info) {
+        if (this.level().isClientSide() || RewindEngine.isReplaying()) {
+            if (RewindEngine.isReplaying()) {
+                temporaldisjunction$stopRunningTargetGoals();
+            }
+            return;
+        }
+
+        LivingEntity oldTarget = this.getTarget();
+        if (temporaldisjunction$sameEntity(oldTarget, target)) {
+            return;
+        }
+
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(
+                this.position(),
+                this.level().dimension().identifier().toString()
+        );
+        if (region != null && region.isRewind) {
+            return;
+        }
+
+        NeutralMob neutralMob = this instanceof NeutralMob neutral ? neutral : null;
+        LivingEntity oldLastHurtByMob = neutralMob == null ? null : neutralMob.getLastHurtByMob();
+        EntityReference<LivingEntity> oldPersistentAngerTarget = neutralMob == null ? null : neutralMob.getPersistentAngerTarget();
+        long oldPersistentAngerEndTime = neutralMob == null ? 0L : neutralMob.getPersistentAngerEndTime();
+        long time = region == null ? this.level().getGameTime() : region.time;
+
+        MemoryBundle memory = new MemoryBundle(
+                MemoryBundle.MemoryType.ENTITY_TARGET_UPDATE,
+                this.level().dimension(),
+                this.getUUID(),
+                this.position(),
+                oldTarget == null ? null : oldTarget.getUUID(),
+                oldLastHurtByMob == null ? null : oldLastHurtByMob.getUUID(),
+                oldPersistentAngerTarget,
+                oldPersistentAngerEndTime
+        );
+        RewindEngine.remember(this.level().dimension().identifier().toString(), time, memory);
+    }
+
+    @Unique
+    private boolean temporaldisjunction$sameEntity(Entity first, Entity second) {
+        if (first == null || second == null) {
+            return first == second;
+        }
+        return first.getUUID().equals(second.getUUID());
+    }
+
+    @Unique
+    private void temporaldisjunction$stopRunningTargetGoals() {
+        for (WrappedGoal goal : this.targetSelector.getAvailableGoals()) {
+            if (goal.isRunning()) {
+                goal.stop();
             }
         }
     }
 
-    private void snapshotLeashData(Entity previousLeashHolder) {
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.getEntityPos(), this.getEntityWorld().getRegistryKey().getValue().toString());
-        if (region == null || !region.isRewind) {
+    @Inject(
+            at = @At("HEAD"),
+            method = "convertTo(Lnet/minecraft/world/entity/EntityType;Lnet/minecraft/world/entity/ConversionParams;Lnet/minecraft/world/entity/ConversionParams$AfterConversion;)Lnet/minecraft/world/entity/Mob;",
+            cancellable = true
+    )
+    private <T extends Mob> void temporaldisjunction$suppressConversionDuringRewind(
+            EntityType<T> entityType,
+            ConversionParams conversionParams,
+            ConversionParams.AfterConversion<T> afterConversion,
+            CallbackInfoReturnable<T> info
+    ) {
+        if (temporaldisjunction$isNonImmuneInRewindRegion()) {
+            info.setReturnValue(null);
+        }
+    }
 
-            long time = region == null ? this.getEntityWorld().getTime() : region.time;
-            UUID previousLeashHolderUUID = previousLeashHolder != null ? previousLeashHolder.getUuid() : null;
-            MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.LEASH_UPDATE, this.getEntityWorld().getRegistryKey(), this.getUuid(), previousLeashHolderUUID);
-            String dimension = this.getEntityWorld().getRegistryKey().getValue().toString();
+    @Inject(
+            at = @At("HEAD"),
+            method = "convertTo(Lnet/minecraft/world/entity/EntityType;Lnet/minecraft/world/entity/ConversionParams;Lnet/minecraft/world/entity/EntitySpawnReason;Lnet/minecraft/world/entity/ConversionParams$AfterConversion;)Lnet/minecraft/world/entity/Mob;",
+            cancellable = true
+    )
+    private <T extends Mob> void temporaldisjunction$suppressConversionDuringRewind(
+            EntityType<T> entityType,
+            ConversionParams conversionParams,
+            EntitySpawnReason spawnReason,
+            ConversionParams.AfterConversion<T> afterConversion,
+            CallbackInfoReturnable<T> info
+    ) {
+        if (temporaldisjunction$isNonImmuneInRewindRegion()) {
+            info.setReturnValue(null);
+        }
+    }
+
+    @Unique
+    private boolean temporaldisjunction$isNonImmuneInRewindRegion() {
+        if (this.level().isClientSide()) {
+            return false;
+        }
+
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(
+                this.position(),
+                this.level().dimension().identifier().toString()
+        );
+        return region != null && region.isRewind && !TemporalDisjunctionUnit.isEntityImmune(this);
+    }
+
+    @Inject(at = @At("HEAD"), method = "serverAiStep", cancellable = true)
+    private void temporaldisjunction$suppressServerAiDuringRewind(CallbackInfo info) {
+        if (temporaldisjunction$isNonImmuneInRewindRegion()) {
+            info.cancel();
+        }
+    }
+
+    private void snapshotLeashData(Entity previousLeashHolder) {
+        String dimension = this.level().dimension().identifier().toString();
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.position(), dimension);
+        if (region == null || !region.isRewind) {
+            long time = region == null ? this.level().getGameTime() : region.time;
+            UUID previousLeashHolderUUID = previousLeashHolder != null ? previousLeashHolder.getUUID() : null;
+            MemoryBundle memory = new MemoryBundle(
+                    MemoryBundle.MemoryType.LEASH_UPDATE,
+                    this.level().dimension(),
+                    this.getUUID(),
+                    previousLeashHolderUUID
+            );
             RewindEngine.remember(dimension, time, memory);
         }
     }
 
     @Override
-    public void attachLeash(Entity leashHolder, boolean sendPacket) {
-        if (!this.getEntityWorld().isClient()) {
-//            ExampleMod.log("previous leash holder:" + (getLeashHolder() != null ? getLeashHolder().getType() : null));
-//            ExampleMod.log( leashHolder.getType() + " leashed " + this.getType());
+    public void setLeashedTo(Entity leashHolder, boolean broadcastPacket) {
+        if (!this.level().isClientSide()) {
             snapshotLeashData(this.getLeashHolder());
         }
 
-        Leashable.super.attachLeash(leashHolder, sendPacket);
+        Leashable.super.setLeashedTo(leashHolder, broadcastPacket);
     }
 
     @Override
-    public void detachLeashWithoutDrop() {
+    public void removeLeash() {
         Entity previousLeashHolder = this.getLeashHolder();
 
-        if (!this.getEntityWorld().isClient() && previousLeashHolder != null) {
-//            ExampleMod.log( getLeashHolder().getType() + " unleashed " + this.getType());
+        if (!this.level().isClientSide() && previousLeashHolder != null) {
             snapshotLeashData(previousLeashHolder);
         }
-        Leashable.super.detachLeashWithoutDrop();
+        Leashable.super.removeLeash();
     }
 
     @Override
-    public void detachLeash() {
+    public void dropLeash() {
         Entity previousLeashHolder = this.getLeashHolder();
-        if (!this.getEntityWorld().isClient() && previousLeashHolder != null) {
-//            ExampleMod.log( getLeashHolder().getType() + " unleashed " + this.getType());
+        if (!this.level().isClientSide() && previousLeashHolder != null) {
             snapshotLeashData(previousLeashHolder);
         }
-        Leashable.super.detachLeash();
+        Leashable.super.dropLeash();
     }
 
     @Redirect(
-            method = "isAffectedByDaylight",
+            method = "isSunBurnTick",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/World;getEnvironmentAttributes()Lnet/minecraft/world/attribute/WorldEnvironmentAttributeAccess;"
+                    target = "Lnet/minecraft/world/attribute/EnvironmentAttributeSystem;getValue(Lnet/minecraft/world/attribute/EnvironmentAttribute;Lnet/minecraft/world/phys/Vec3;)Ljava/lang/Object;"
             )
     )
-    private WorldEnvironmentAttributeAccess modifyEnvironmentAttributes(World world) {
-        if (world.isClient()) {
-            return world.getEnvironmentAttributes();
+    private Object modifyEnvironmentAttributes(
+            EnvironmentAttributeSystem attributes,
+            EnvironmentAttribute<?> attribute,
+            Vec3 pos
+    ) {
+        Level level = this.level();
+        if (level.isClientSide()) {
+            return attributes.getValue(attribute, pos);
         }
 
         DisjunctionField field = TemporalDisjunctionUnit.getDisjunctionFieldOf(
-                this.getEntityPos(),
-                world.getRegistryKey().getValue().toString()
+                this.position(),
+                level.dimension().identifier().toString()
         );
         if (field == null) {
-            return world.getEnvironmentAttributes();
+            return attributes.getValue(attribute, pos);
         }
 
-        long regionTime = world.getDimension().hasFixedTime()
-                ? world.getTimeOfDay()
+        long regionTime = level.dimensionType().hasFixedTime()
+                ? level.getOverworldClockTime()
                 : field.timeOfDay % 24000L;
-        if (world instanceof ServerWorld serverWorld) {
-            return FieldLightingProvider.buildEnvironmentAccess(serverWorld, regionTime, field);
+        if (level instanceof ServerLevel serverLevel) {
+            EnvironmentAttributeSystem.Builder builder = EnvironmentAttributeSystem.builder().addDefaultLayers(serverLevel);
+            serverLevel.dimensionType().timelines().forEach(timeline -> builder.addTimelineLayer(timeline, clock -> regionTime));
+            return builder.build().getValue(attribute, pos);
         }
-        return world.getEnvironmentAttributes();
+        return attributes.getValue(attribute, pos);
     }
 }

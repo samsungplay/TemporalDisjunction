@@ -1,10 +1,16 @@
 package com.infiniteplay.temporaldisjunction.mixin;
 
-import com.infiniteplay.temporaldisjunction.*;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.effect.StatusEffect;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.registry.entry.RegistryEntry;
+import com.infiniteplay.temporaldisjunction.DisjunctionField;
+import com.infiniteplay.temporaldisjunction.MemoryBundle;
+import com.infiniteplay.temporaldisjunction.ModStatusEffects;
+import com.infiniteplay.temporaldisjunction.RewindEngine;
+import com.infiniteplay.temporaldisjunction.StatusEffectInstanceAccessor;
+import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnit;
+import net.minecraft.core.Holder;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.LivingEntity;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,46 +18,57 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(StatusEffectInstance.class)
+@Mixin(MobEffectInstance.class)
 public abstract class StatusEffectInstanceMixin implements StatusEffectInstanceAccessor {
     @Shadow
     private int duration;
 
     @Shadow
-    public abstract boolean isInfinite();
+    public abstract boolean isInfiniteDuration();
 
     @Shadow
-    public abstract RegistryEntry<StatusEffect> getEffectType();
+    public abstract Holder<MobEffect> getEffect();
 
     @Shadow
-    public abstract int hashCode();
+    @Nullable
+    private MobEffectInstance hiddenEffect;
 
     private LivingEntity entityInstance;
+    private long temporaldisjunction$lastRewindDurationStep = Long.MIN_VALUE;
 
+    @Inject(at = @At(value = "HEAD"), method = "update")
+    private void onUpgrade(MobEffectInstance that, CallbackInfoReturnable<Boolean> cir) {
+        if (entityInstance == null || entityInstance.level().isClientSide()) {
+            return;
+        }
 
-    @Inject(at = @At(value = "HEAD"), method = "upgrade")
-    private void onUpgrade(StatusEffectInstance that, CallbackInfoReturnable<Boolean> cir) {
-        if (entityInstance != null) {
+        MobEffectInstance effect = new MobEffectInstance((MobEffectInstance) (Object) this);
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(
+                entityInstance.position(),
+                entityInstance.level().dimension().identifier().toString()
+        );
 
-            if (!entityInstance.getEntityWorld().isClient()) {
-                StatusEffectInstance effect = new StatusEffectInstance((StatusEffectInstance) (Object) this);
-                DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(entityInstance.getEntityPos(), entityInstance.getEntityWorld().getRegistryKey().getValue().toString());
-
-                if (region == null || !region.isRewind) {
-                    long time = region == null ? entityInstance.getEntityWorld().getTime() : region.time;
-                    MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.STATUS_EFFECT_UPDATE, entityInstance.getEntityWorld().getRegistryKey(), entityInstance.getUuid(), entityInstance.getEntityPos(), "upgrade", effect);
-                    RewindEngine.remember(entityInstance.getEntityWorld().getRegistryKey().getValue().toString(), time, memory);
-                }
-
-            }
-
+        if (region == null || !region.isRewind) {
+            long time = region == null ? entityInstance.level().getGameTime() : region.time;
+            MemoryBundle memory = new MemoryBundle(
+                    MemoryBundle.MemoryType.STATUS_EFFECT_UPDATE,
+                    entityInstance.level().dimension(),
+                    entityInstance.getUUID(),
+                    entityInstance.position(),
+                    "upgrade",
+                    effect
+            );
+            RewindEngine.remember(entityInstance.level().dimension().identifier().toString(), time, memory);
         }
     }
 
-    @Inject(at = @At(value = "HEAD"), method = "onApplied", cancellable = true)
-    private void onApplyUpdateEffect(LivingEntity entity, CallbackInfo info) {
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(entity.getEntityPos(), entity.getEntityWorld().getRegistryKey().getValue().toString());
-        if (region != null && region.isRewind && (!TemporalDisjunctionUnit.isEntityImmune(entityInstance))) {
+    @Inject(at = @At(value = "HEAD"), method = "onEffectStarted", cancellable = true)
+    private void onEffectStarted(LivingEntity entity, CallbackInfo info) {
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(
+                entity.position(),
+                entity.level().dimension().identifier().toString()
+        );
+        if (region != null && region.isRewind && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
             info.cancel();
         }
     }
@@ -61,25 +78,29 @@ public abstract class StatusEffectInstanceMixin implements StatusEffectInstanceA
         entityInstance = entity;
     }
 
-
-    @Inject(at = @At(value = "HEAD"), method = "updateDuration", cancellable = true)
-    private void onUpdateDurationStart(CallbackInfo info) {
-
-        if (this.getEffectType() == ModStatusEffects.TEMPORAL_INSULATION) {
-            return;
-        }
-        if (entityInstance != null && !entityInstance.getEntityWorld().isClient()) {
-
-
-            DisjunctionField region =
-                    TemporalDisjunctionUnit.getDisjunctionFieldOf(entityInstance.getEntityPos(), entityInstance.getEntityWorld().getRegistryKey().getValue().toString());
-            if (region != null && region.isRewind && !this.isInfinite()) {
-                this.duration = duration + 1;
-
-                info.cancel();
-            }
-
-        }
+    @Override
+    public void setDuration(int duration) {
+        this.duration = duration;
     }
 
+    @Override
+    public void rewindDuration(long rewindStep) {
+        if (this.getEffect().equals(ModStatusEffects.TEMPORAL_INSULATION)) {
+            return;
+        }
+
+        if (this.temporaldisjunction$lastRewindDurationStep == rewindStep) {
+            return;
+        }
+
+        this.temporaldisjunction$lastRewindDurationStep = rewindStep;
+
+        if (this.hiddenEffect != null) {
+            ((StatusEffectInstanceAccessor) this.hiddenEffect).rewindDuration(rewindStep);
+        }
+
+        if (!this.isInfiniteDuration()) {
+            this.duration = duration + 1;
+        }
+    }
 }

@@ -4,18 +4,20 @@ import com.infiniteplay.temporaldisjunction.mixin.client.IMinecraftClient;
 import it.unimi.dsi.fastutil.floats.FloatUnaryOperator;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.*;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.ItemEntity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.core.Holder;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.util.Util;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.clock.WorldClock;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -32,11 +34,11 @@ public class TemporalDisjunctionUnitClient {
 
     public static boolean isItemImmuneToRewindEffects(ItemStack stack) {
         return EnchantmentUtils.hasEnchantment(stack, ModEnchantmentEffects.TEMPORAL_INSULATION) ||
-                stack.isOf(ModItems.MTDU) ||
-                stack.isOf(ModItems.TEMPORAL_INSULATOR_HELMET) ||
-                stack.isOf(ModItems.TEMPORAL_INSULATOR_CHESTPLATE) ||
-                stack.isOf(ModItems.TEMPORAL_INSULATOR_LEGGINGS) ||
-                stack.isOf(ModItems.TEMPORAL_INSULATOR_BOOTS);
+                stack.is(ModItems.MTDU) ||
+                stack.is(ModItems.TEMPORAL_INSULATOR_HELMET) ||
+                stack.is(ModItems.TEMPORAL_INSULATOR_CHESTPLATE) ||
+                stack.is(ModItems.TEMPORAL_INSULATOR_LEGGINGS) ||
+                stack.is(ModItems.TEMPORAL_INSULATOR_BOOTS);
     }
 
 
@@ -60,14 +62,14 @@ public class TemporalDisjunctionUnitClient {
 
 
     @Environment(EnvType.CLIENT)
-    public static void updateRegionClientQuick(Vec3d lowerBounds, Vec3d upperBounds, String id) {
+    public static void updateRegionClientQuick(Vec3 lowerBounds, Vec3 upperBounds, String id) {
         for (String dimension : dimensionRegionsClientMap.keySet()) {
             DisjunctionField region = dimensionRegionsClientMap.get(dimension).get(id);
             if (region != null) {
-                Box prevBox = region.box;
+                AABB prevAABB = region.box;
                 region.setLowerBounds(lowerBounds);
                 region.setUpperBounds(upperBounds);
-                onRegionUpdatedClient(region, false, prevBox, true);
+                onRegionUpdatedClient(region, false, prevAABB, true);
                 return;
             }
         }
@@ -81,14 +83,14 @@ public class TemporalDisjunctionUnitClient {
     }
 
     @Environment(EnvType.CLIENT)
-    public static void updateRegionClient(Vec3d lowerBounds, Vec3d upperBounds, float timeMultiplier, String id, boolean showBoundingBox, String newDimension) {
+    public static void updateRegionClient(Vec3 lowerBounds, Vec3 upperBounds, float timeMultiplier, String id, boolean showBoundingBox, String newDimension) {
         for (String dimension : dimensionRegionsClientMap.keySet()) {
             DisjunctionField region = dimensionRegionsClientMap.get(dimension).get(id);
             if (region != null) {
-                Box prevBox = region.box;
+                AABB prevAABB = region.box;
 
                 boolean boundsChanged = !region.getLowerBounds().equals(lowerBounds) || !region.getUpperBounds().equals(upperBounds);
-                boolean multiplierChanged = !MathHelper.approximatelyEquals(region.getTimeMultiplier(), Math.abs(timeMultiplier));
+                boolean multiplierChanged = !Mth.equal(region.getTimeMultiplier(), Math.abs(timeMultiplier));
                 region.setLowerBounds(lowerBounds);
                 region.setUpperBounds(upperBounds);
                 region.setTimeMultiplier(Math.abs(timeMultiplier));
@@ -98,12 +100,12 @@ public class TemporalDisjunctionUnitClient {
                 }
 
                 if (((DisjunctionFieldClient) region).renderTickCounter == null || multiplierChanged) {
-                    ((DisjunctionFieldClient) region).renderTickCounter = new RenderTickCounter.Dynamic(20.0f * Math.abs(timeMultiplier), Util.getMeasuringTimeMs(), FloatUnaryOperator.identity());
+                    ((DisjunctionFieldClient) region).renderTickCounter = new DeltaTracker.Timer(20.0f * Math.abs(timeMultiplier), Util.getMillis(), FloatUnaryOperator.identity());
                 }
 
                 region.shouldShowBoundingBox = showBoundingBox;
 
-                onRegionUpdatedClient(region, false, boundsChanged ? prevBox : null, true);
+                onRegionUpdatedClient(region, false, boundsChanged ? prevAABB : null, true);
                 return;
             }
 
@@ -122,6 +124,22 @@ public class TemporalDisjunctionUnitClient {
             }
         }
         return null;
+    }
+
+    @Environment(EnvType.CLIENT)
+    public static void updateRegionClockClient(String id, String dimension, long time, long timeOfDay) {
+        DisjunctionField region = dimensionRegionsClientMap
+                .getOrDefault(dimension, new ConcurrentHashMap<>())
+                .get(id);
+        if (region == null) {
+            return;
+        }
+
+        region.time = time;
+        region.timeOfDay = timeOfDay;
+        ((DisjunctionFieldClient) region).syncedTimeOfDay = timeOfDay;
+        ((DisjunctionFieldClient) region).clockSyncMillis = Util.getMillis();
+        ClientRewindSoundManager.onRegionClockUpdated(region);
     }
 
     @Environment(EnvType.CLIENT)
@@ -144,10 +162,10 @@ public class TemporalDisjunctionUnitClient {
 
 
     @Environment(EnvType.CLIENT)
-    private static void onRegionUpdatedClient(DisjunctionField region, boolean wasRemoved, @Nullable Box prevBox, boolean shouldUpdateIndex) {
+    private static void onRegionUpdatedClient(DisjunctionField region, boolean wasRemoved, @Nullable AABB prevAABB, boolean shouldUpdateIndex) {
         if(shouldUpdateIndex) {
             if(!wasRemoved) {
-                if(prevBox == null) {
+                if(prevAABB == null) {
                     clientIndex.insert(region);
                 }
                 else {
@@ -166,7 +184,7 @@ public class TemporalDisjunctionUnitClient {
 
 
     @Environment(EnvType.CLIENT)
-    public static void encapsulateRegionClient(Vec3d lowerBounds, Vec3d upperBounds, float timeMultiplier, String dimension, String regionID, boolean isRewind, boolean showBoundingBox) {
+    public static void encapsulateRegionClient(Vec3 lowerBounds, Vec3 upperBounds, float timeMultiplier, String dimension, String regionID, boolean isRewind, boolean showBoundingBox) {
 
 
         DisjunctionFieldClient region = new DisjunctionFieldClient(lowerBounds, upperBounds, Math.abs(timeMultiplier), dimension, true);
@@ -179,7 +197,7 @@ public class TemporalDisjunctionUnitClient {
         dimensionRegionsClientMap.putIfAbsent(dimension, new ConcurrentHashMap<>());
 
 
-        region.renderTickCounter = new RenderTickCounter.Dynamic(20.0f * Math.abs(timeMultiplier), Util.getMeasuringTimeMs(), FloatUnaryOperator.identity());
+        region.renderTickCounter = new DeltaTracker.Timer(20.0f * Math.abs(timeMultiplier), Util.getMillis(), FloatUnaryOperator.identity());
 
         region.isRewind = isRewind;
 
@@ -198,8 +216,8 @@ public class TemporalDisjunctionUnitClient {
         assert !candidates.isEmpty();
 
         candidates.sort((o1, o2) -> {
-            double o1Volume = o1.box.getLengthX() * o1.box.getLengthY() * o1.box.getLengthZ();
-            double o2Volume = o2.box.getLengthX() * o2.box.getLengthY() * o2.box.getLengthZ();
+            double o1Volume = o1.box.getXsize() * o1.box.getYsize() * o1.box.getZsize();
+            double o2Volume = o2.box.getXsize() * o2.box.getYsize() * o2.box.getZsize();
 
             if (o1Volume < o2Volume) {
                 return -1;
@@ -211,7 +229,7 @@ public class TemporalDisjunctionUnitClient {
         });
 
         //return region with the narrowest bounds
-        return candidates.getFirst();
+        return candidates.get(0);
 
 
     }
@@ -219,14 +237,14 @@ public class TemporalDisjunctionUnitClient {
 
 
     @Environment(EnvType.CLIENT)
-    public static DisjunctionField getDisjunctionFieldOfClientIgnoreY(Vec3d position) {
+    public static DisjunctionField getDisjunctionFieldOfClientIgnoreY(Vec3 position) {
 
 
-        if (MinecraftClient.getInstance().world == null)
+        if (Minecraft.getInstance().level == null)
             return null;
 
 
-        String dimension = MinecraftClient.getInstance().world.getRegistryKey().getValue().toString();
+        String dimension = Minecraft.getInstance().level.dimension().identifier().toString();
 
         List<DisjunctionField> candidates = clientIndex.queryIgnoreY(position, dimension);
 
@@ -238,13 +256,13 @@ public class TemporalDisjunctionUnitClient {
 
 
     @Environment(EnvType.CLIENT)
-    public static DisjunctionField getDisjunctionFieldOfClient(Vec3d position) {
+    public static DisjunctionField getDisjunctionFieldOfClient(Vec3 position) {
 
 
-        if (MinecraftClient.getInstance().world == null)
+        if (Minecraft.getInstance().level == null)
             return null;
 
-        String dimension = MinecraftClient.getInstance().world.getRegistryKey().getValue().toString();
+        String dimension = Minecraft.getInstance().level.dimension().identifier().toString();
 
         List<DisjunctionField> candidates = clientIndex.query(position, dimension);
         if (candidates.isEmpty())
@@ -258,13 +276,45 @@ public class TemporalDisjunctionUnitClient {
     static final double THRESHOLD = .0001;
 
     @Environment(EnvType.CLIENT)
-    public static RenderTickCounter getRenderTickCounterOf(Vec3d position) {
+    public static @Nullable Long getRegionClockTimeForRender(Holder<WorldClock> clock) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null) {
+            return null;
+        }
+
+        boolean isDefaultClock = client.level.dimensionType()
+                .defaultClock()
+                .filter(defaultClock -> defaultClock.is(clock))
+                .isPresent();
+        if (!isDefaultClock) {
+            return null;
+        }
+
+        Vec3 position = client.gameRenderer.getMainCamera().position();
+        DisjunctionField region = getDisjunctionFieldOfClient(position);
+        if (region == null) {
+            return null;
+        }
+
+        DisjunctionFieldClient clientRegion = (DisjunctionFieldClient) region;
+        long syncMillis = clientRegion.clockSyncMillis;
+        if (syncMillis == 0L) {
+            return region.timeOfDay;
+        }
+
+        double elapsedTicks = (Util.getMillis() - syncMillis) / 50.0D;
+        long deltaTicks = (long) Math.floor(elapsedTicks * region.getRawTimeMultiplier());
+        return clientRegion.syncedTimeOfDay + deltaTicks;
+    }
+
+    @Environment(EnvType.CLIENT)
+    public static DeltaTracker getRenderTickCounterOf(Vec3 position) {
 
 
-        if (MinecraftClient.getInstance().world == null)
+        if (Minecraft.getInstance().level == null)
             return null;
 
-        String dimension = MinecraftClient.getInstance().world.getRegistryKey().getValue().toString();
+        String dimension = Minecraft.getInstance().level.dimension().identifier().toString();
 
         List<DisjunctionField> candidates = clientIndex.query(position, dimension);
 
@@ -274,7 +324,7 @@ public class TemporalDisjunctionUnitClient {
         else {
             DisjunctionField region = filterRegion(candidates);
             if (region != null)
-                return Math.abs(region.getTimeMultiplier() - 1.0f) < THRESHOLD ? ((IMinecraftClient) MinecraftClient.getInstance()).getRenderTickCounter() : ((DisjunctionFieldClient) region).renderTickCounter;
+                return Math.abs(region.getTimeMultiplier() - 1.0f) < THRESHOLD ? ((IMinecraftClient) Minecraft.getInstance()).getRenderTickCounter() : ((DisjunctionFieldClient) region).renderTickCounter;
             else
                 return null;
         }
@@ -292,8 +342,8 @@ public class TemporalDisjunctionUnitClient {
 
                 if (((DisjunctionFieldClient) region).renderTickCounter != null) {
 
-                    ((DisjunctionFieldClient) region).renderTickCounter.tick(paused);
-                    ((DisjunctionFieldClient) region).renderTickCounter.setTickFrozen(false);
+                    ((DisjunctionFieldClient) region).renderTickCounter.updatePauseState(paused);
+                    ((DisjunctionFieldClient) region).renderTickCounter.updateFrozenState(false);
                 }
 
 
@@ -315,10 +365,10 @@ public class TemporalDisjunctionUnitClient {
             for (DisjunctionField region : stringDisjunctionFieldConcurrentHashMap.values()) {
 
                 if (((DisjunctionFieldClient) region).renderTickCounter != null) {
-                    region.renderCalls = ((DisjunctionFieldClient) region).renderTickCounter.beginRenderTick(snapshot, true);
-                    if(Util.getMeasuringTimeMs() - interval2 > 50) {
+                    region.renderCalls = ((DisjunctionFieldClient) region).renderTickCounter.advanceGameTime(snapshot);
+                    if(Util.getMillis() - interval2 > 50) {
 //                        System.out.println("renderCalls(updating) = " + region.renderCalls + " : " + region.id + " " + System.identityHashCode(region));
-                        interval2 = Util.getMeasuringTimeMs();
+                        interval2 = Util.getMillis();
                     }
                 }
 
@@ -331,13 +381,24 @@ public class TemporalDisjunctionUnitClient {
     }
 
     @Environment(EnvType.CLIENT)
-    public static float getTimeMultiplierClientOf(Vec3d position) {
+    public static int getMaxRenderCalls() {
+        int maxRenderCalls = 0;
+        for (ConcurrentHashMap<String, DisjunctionField> regions : dimensionRegionsClientMap.values()) {
+            for (DisjunctionField region : regions.values()) {
+                maxRenderCalls = Math.max(maxRenderCalls, region.renderCalls);
+            }
+        }
+        return Math.min(maxRenderCalls, 20);
+    }
 
-        if (MinecraftClient.getInstance().world == null)
+    @Environment(EnvType.CLIENT)
+    public static float getTimeMultiplierClientOf(Vec3 position) {
+
+        if (Minecraft.getInstance().level == null)
             return TemporalDisjunctionMod.DEFAULT_TIME_MULTIPLIER;
 
 
-        String dimension = MinecraftClient.getInstance().world.getRegistryKey().getValue().toString();
+        String dimension = Minecraft.getInstance().level.dimension().identifier().toString();
 
         List<DisjunctionField> candidates = clientIndex.query(position, dimension);
 
@@ -350,13 +411,13 @@ public class TemporalDisjunctionUnitClient {
     }
 
     @Environment(EnvType.CLIENT)
-    public static int getRenderCallsOf(Vec3d position) {
+    public static int getRenderCallsOf(Vec3 position) {
 
-        if (MinecraftClient.getInstance().world == null)
+        if (Minecraft.getInstance().level == null)
             return TemporalDisjunctionMod.i;
 
 
-        String dimension = MinecraftClient.getInstance().world.getRegistryKey().getValue().toString();
+        String dimension = Minecraft.getInstance().level.dimension().identifier().toString();
 
         List<DisjunctionField> candidates = clientIndex.query(position, dimension);
 
@@ -366,9 +427,9 @@ public class TemporalDisjunctionUnitClient {
             DisjunctionField region = filterRegion(candidates);
             if (region != null) {
 
-                if(Util.getMeasuringTimeMs() - interval > 50) {
+                if(Util.getMillis() - interval > 50) {
 //                    System.out.println("renderCalls = " + region.renderCalls + " : " + region.id + " " + System.identityHashCode(region));
-                    interval = Util.getMeasuringTimeMs();
+                    interval = Util.getMillis();
                 }
 
                 return Math.abs(region.getTimeMultiplier() - 1.0f) < THRESHOLD ? TemporalDisjunctionMod.i : region.renderCalls;
@@ -380,7 +441,7 @@ public class TemporalDisjunctionUnitClient {
 
     private static long interval = 0;
     @Environment(EnvType.CLIENT)
-    public static boolean shouldTickClient(int k, Vec3d position) {
+    public static boolean shouldTickClient(int k, Vec3 position) {
 
 
         int renderCalls = getRenderCallsOf(position);
@@ -397,7 +458,7 @@ public class TemporalDisjunctionUnitClient {
     @Environment(EnvType.CLIENT)
     public static boolean shouldTickClient(int k, BlockPos position) {
 
-        Vec3d pos = new Vec3d(position.getX(), position.getY(), position.getZ());
+        Vec3 pos = Vec3.atLowerCornerOf(position);
 
         return shouldTickClient(k, pos);
 
@@ -405,24 +466,24 @@ public class TemporalDisjunctionUnitClient {
     }
 
 
-    public static boolean isPlayerImmune(PlayerEntity player) {
+    public static boolean isPlayerImmune(Player player) {
 
-        return ((LivingEntityAccessor) player).hasTemporalInsulation() || player.hasStatusEffect(ModStatusEffects.TEMPORAL_INSULATION);
+        return ((LivingEntityAccessor) player).hasTemporalInsulation() || player.hasEffect(ModStatusEffects.TEMPORAL_INSULATION);
 
     }
 
     public static boolean isEntityImmune(Entity entity) {
         if(entity instanceof ItemEntity) {
-            return isItemImmuneToRewindEffects(((ItemEntity) entity).getStack());
+            return isItemImmuneToRewindEffects(((ItemEntity) entity).getItem());
         }
         if (!(entity instanceof LivingEntity)) {
             return false;
         }
 
-        if (entity instanceof PlayerEntity) {
-            return isPlayerImmune((PlayerEntity) entity);
+        if (entity instanceof Player) {
+            return isPlayerImmune((Player) entity);
         }
-        return ((LivingEntityAccessor) entity).hasTemporalInsulation() || ((LivingEntity) entity).hasStatusEffect(ModStatusEffects.TEMPORAL_INSULATION);
+        return ((LivingEntityAccessor) entity).hasTemporalInsulation() || ((LivingEntity) entity).hasEffect(ModStatusEffects.TEMPORAL_INSULATION);
     }
 
 

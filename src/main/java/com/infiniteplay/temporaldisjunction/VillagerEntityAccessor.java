@@ -1,7 +1,7 @@
 package com.infiniteplay.temporaldisjunction;
 
-import net.minecraft.village.VillagerGossips;
+import net.minecraft.world.entity.ai.gossip.GossipContainer;
 
 public interface VillagerEntityAccessor {
-    void setGossip(VillagerGossips gossip);
+    void setGossip(GossipContainer gossip);
 }

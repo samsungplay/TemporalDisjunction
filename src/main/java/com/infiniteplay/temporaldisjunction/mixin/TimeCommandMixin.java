@@ -1,10 +1,14 @@
 package com.infiniteplay.temporaldisjunction.mixin;
 
-import com.infiniteplay.temporaldisjunction.RewindEngine;
-import com.infiniteplay.temporaldisjunction.MemoryBundle;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.command.TimeCommand;
-import net.minecraft.world.World;
+import com.infiniteplay.temporaldisjunction.DisjunctionField;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.Holder;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.commands.TimeCommand;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.clock.ClockTimeMarker;
+import net.minecraft.world.clock.WorldClock;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -15,20 +19,32 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class TimeCommandMixin {
 
     @Unique
-    private static void snapshotTimeOfDay(World world) {
-        MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.TIME_SKIP, world.getRegistryKey(), world.getTimeOfDay());
-        RewindEngine.remember(world.getRegistryKey().getValue().toString(), world.getTime(), memory);
+    private static void snapshotTimeOfDay(CommandSourceStack source, Holder<WorldClock> clock) {
+        long timeOfDay = source.getServer().clockManager().getTotalTicks(clock);
+        for (ServerLevel level : source.getServer().getAllLevels()) {
+            if (level.dimensionType().defaultClock().filter(clock::equals).isPresent()) {
+                DisjunctionField.rememberGlobalTime(level, timeOfDay);
+            }
+        }
     }
 
-    @Inject(at = @At(value = "HEAD"), method = "executeAdd")
-    private static void onAddTime(ServerCommandSource source, int time, CallbackInfoReturnable<Integer> cir) {
-        if (source.getPosition() != null)
-            snapshotTimeOfDay(source.getWorld());
+    @Inject(at = @At("HEAD"), method = "addTime")
+    private static void onAddTime(CommandSourceStack source, Holder<WorldClock> clock, int time, CallbackInfoReturnable<Integer> cir) {
+        snapshotTimeOfDay(source, clock);
     }
 
-    @Inject(at = @At(value = "HEAD"), method = "executeSet")
-    private static void onSetTime(ServerCommandSource source, int time, CallbackInfoReturnable<Integer> cir) {
-        if (source.getPosition() != null)
-            snapshotTimeOfDay(source.getWorld());
+    @Inject(at = @At("HEAD"), method = "setTotalTicks")
+    private static void onSetTime(CommandSourceStack source, Holder<WorldClock> clock, int time, CallbackInfoReturnable<Integer> cir) {
+        snapshotTimeOfDay(source, clock);
+    }
+
+    @Inject(at = @At("HEAD"), method = "setTimeToTimeMarker")
+    private static void onSetTimeMarker(
+            CommandSourceStack source,
+            Holder<WorldClock> clock,
+            ResourceKey<ClockTimeMarker> marker,
+            CallbackInfoReturnable<Integer> cir
+    ) throws CommandSyntaxException {
+        snapshotTimeOfDay(source, clock);
     }
 }

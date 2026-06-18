@@ -1,12 +1,12 @@
 package com.infiniteplay.temporaldisjunction.mixin.client;
 
 
-import net.minecraft.client.particle.EmitterParticle;
-import net.minecraft.entity.Entity;
+import net.minecraft.client.particle.TrackingEmitter;
+import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-@Mixin(EmitterParticle.class)
+@Mixin(TrackingEmitter.class)
 public interface IEmitterParticle {
 
     @Accessor

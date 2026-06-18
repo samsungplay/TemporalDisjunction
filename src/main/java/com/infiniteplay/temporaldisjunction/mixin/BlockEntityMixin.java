@@ -1,12 +1,12 @@
 package com.infiniteplay.temporaldisjunction.mixin;
 
 import com.infiniteplay.temporaldisjunction.*;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.inventory.Inventory;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.Container;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -19,11 +19,11 @@ public abstract class BlockEntityMixin implements BlockEntityAccessor {
     public abstract boolean isRemoved();
 
     @Shadow
-    public abstract BlockPos getPos();
+    public abstract BlockPos getBlockPos();
 
     @Shadow
     @Nullable
-    public abstract World getWorld();
+    public abstract Level getLevel();
 
     @Unique
     private ItemStack[] prevStacks;
@@ -31,19 +31,22 @@ public abstract class BlockEntityMixin implements BlockEntityAccessor {
 
     @Override
     public void trackBlockEntityEvents() {
-        if (this instanceof Inventory && !this.isRemoved() && this.getWorld() != null && !this.getWorld().isClient()) {
-            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(new Vec3d(this.getPos().getX(), this.getPos().getY(), this.getPos().getZ()), this.getWorld().getRegistryKey().getValue().toString());
+        Level level = this.getLevel();
+        if (this instanceof Container container && !this.isRemoved() && level != null && !level.isClientSide()) {
+            BlockPos pos = this.getBlockPos();
+            String dimension = level.dimension().identifier().toString();
+            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(new Vec3(pos.getX(), pos.getY(), pos.getZ()), dimension);
 
             if (prevStacks == null) {
-                prevStacks = new ItemStack[((Inventory) this).size()];
+                prevStacks = new ItemStack[container.getContainerSize()];
             }
-            for (int slot = 0; slot < ((Inventory) this).size(); slot++) {
+            for (int slot = 0; slot < container.getContainerSize(); slot++) {
 
                 if (TemporalDisjunctionMod.isServerClosed) {
                     return;
                 }
 
-                ItemStack currentStack = ((Inventory) this).getStack(slot).copy();
+                ItemStack currentStack = container.getItem(slot).copy();
 
                 if (prevStacks[slot] == null) {
                     prevStacks[slot] = currentStack;
@@ -51,14 +54,14 @@ public abstract class BlockEntityMixin implements BlockEntityAccessor {
 
                 ItemStack prevStack = prevStacks[slot];
 
-                if (!ItemStack.areEqual(currentStack, prevStack) && !TemporalDisjunctionUnit.isItemImmuneToRewindEffects(prevStack) &&
+                if (!ItemStack.matches(currentStack, prevStack) && !TemporalDisjunctionUnit.isItemImmuneToRewindEffects(prevStack) &&
                         !TemporalDisjunctionUnit.isItemImmuneToRewindEffects(currentStack)) {
 
 
                     if (region == null || !region.isRewind) {
-                        long time = region == null ? this.getWorld().getTime() : region.time;
-                        MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.BLOCK_ENTITY_INVENTORY_UPDATE, this.getWorld().getRegistryKey(), this.getPos(), slot, prevStack);
-                        RewindEngine.remember(this.getWorld().getRegistryKey().getValue().toString(), time, memory);
+                        long time = region == null ? level.getGameTime() : region.time;
+                        MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.BLOCK_ENTITY_INVENTORY_UPDATE, level.dimension(), pos, slot, prevStack);
+                        RewindEngine.remember(dimension, time, memory);
 
                     }
 

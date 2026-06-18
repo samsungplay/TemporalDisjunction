@@ -3,7 +3,7 @@ package com.infiniteplay.temporaldisjunction.mixin.client;
 import com.infiniteplay.temporaldisjunction.DisjunctionField;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnitClient;
 import net.minecraft.client.particle.Particle;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,71 +20,71 @@ public abstract class ParticleMixin {
 
     @Shadow protected boolean onGround;
 
-    @Shadow protected double velocityX;
+    @Shadow protected double xd;
 
-    @Shadow protected double velocityZ;
+    @Shadow protected double zd;
 
-    @Shadow protected double velocityY;
+    @Shadow protected double yd;
 
-    @Shadow protected float velocityMultiplier;
+    @Shadow protected float friction;
 
-    @Shadow protected boolean ascending;
+    @Shadow protected boolean speedUpWhenYMotionIsBlocked;
 
-    @Shadow protected double lastY;
+    @Shadow protected double yo;
 
     @Shadow public abstract void move(double dx, double dy, double dz);
 
-    @Shadow protected double lastX;
+    @Shadow protected double xo;
 
-    @Shadow protected double lastZ;
+    @Shadow protected double zo;
 
     @Shadow protected int age;
 
-    @Shadow protected int maxAge;
+    @Shadow protected int lifetime;
 
-    @Shadow public abstract void markDead();
+    @Shadow public abstract void remove();
 
-    @Shadow protected float gravityStrength;
+    @Shadow protected float gravity;
 
     @Inject(at=@At(value="HEAD"), method="tick", cancellable=true)
     private void onTick(CallbackInfo info) {
 
-        Vec3d pos = new Vec3d(this.x, this.y, this.z);
+        Vec3 pos = new Vec3(this.x, this.y, this.z);
 
         DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(pos);
 
         if(region != null && region.isRewind) {
 
-            this.lastX = this.x;
-            this.lastY = this.y;
-            this.lastZ = this.z;
+            this.xo = this.x;
+            this.yo = this.y;
+            this.zo = this.z;
 
-            if (this.age++ >= this.maxAge) {
-                this.markDead();
+            if (this.age++ >= this.lifetime) {
+                this.remove();
             }
             else {
                 // Undo velocity changes that would have happened on ground
                 if (this.onGround) {
-                    this.velocityX /= 0.699999988079071;
-                    this.velocityZ /= 0.699999988079071;
+                    this.xd /= 0.699999988079071;
+                    this.zd /= 0.699999988079071;
                 }
 
                 // Undo global velocity multiplier
-                this.velocityX /= this.velocityMultiplier;
-                this.velocityY /= this.velocityMultiplier;
-                this.velocityZ /= this.velocityMultiplier;
+                this.xd /= this.friction;
+                this.yd /= this.friction;
+                this.zd /= this.friction;
 
                 // Move backward by reversing velocity
-                this.move(-this.velocityX, -this.velocityY, -this.velocityZ);
+                this.move(-this.xd, -this.yd, -this.zd);
 
                 // Undo bounce/boost if ascending and blocked
-                if (this.ascending && this.y == this.lastY) {
-                    this.velocityX /= 1.1;
-                    this.velocityZ /= 1.1;
+                if (this.speedUpWhenYMotionIsBlocked && this.y == this.yo) {
+                    this.xd /= 1.1;
+                    this.zd /= 1.1;
                 }
 
                 // Undo gravity
-                this.velocityY += 0.04 * this.gravityStrength;
+                this.yd += 0.04 * this.gravity;
             }
 
 

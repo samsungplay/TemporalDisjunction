@@ -1,25 +1,22 @@
 package com.infiniteplay.temporaldisjunction;
 
-import net.minecraft.enchantment.Enchantment;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.*;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.world.World;
-
-import java.util.Optional;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.level.Level;
 
 public class EnchantmentUtils {
-    public static boolean hasEnchantment(ItemStack stack, RegistryKey<Enchantment> enchantment) {
-        return stack.getEnchantments().getEnchantments().toString().
-                contains(enchantment.getValue().toString());
+    public static boolean hasEnchantment(ItemStack stack, ResourceKey<Enchantment> enchantment) {
+        return getLevel(stack, enchantment) > 0;
     }
 
-
-
-    public static int getLevel(ItemStack stack, RegistryKey<Enchantment> enchantment){
-        for (RegistryEntry<Enchantment> enchantments : stack.getEnchantments().getEnchantments()){
-            if (enchantments.toString().contains(enchantment.getValue().toString())){
-                return stack.getEnchantments().getLevel(enchantments);
+    public static int getLevel(ItemStack stack, ResourceKey<Enchantment> enchantment) {
+        for (Holder<Enchantment> holder : stack.getEnchantments().keySet()) {
+            if (holder.is(enchantment)) {
+                return stack.getEnchantments().getLevel(holder);
             }
         }
         return 0;
@@ -31,32 +28,25 @@ public class EnchantmentUtils {
 
     private static float getMaxDeviation(int level) {
         double scaled = level / 6.0;
-        return (float)(Math.pow(Math.tanh(scaled), 2) * level);
+        return (float) (Math.pow(Math.tanh(scaled), 2) * level);
     }
 
     public static float getMinMultiplier(int level) {
-        return 1.0f - getMaxDeviation(level); // may go below 0
+        return 1.0f - getMaxDeviation(level);
     }
 
     public static float getMaxMultiplier(int level) {
         return 1.0f + getMaxDeviation(level);
     }
 
-    public static RegistryEntry<Enchantment> getEnchantmentRegistryEntry(RegistryWrapper.WrapperLookup wrapperLookup, RegistryKey<Enchantment> enchantment) {
-        Registry<Enchantment> reg = (Registry<Enchantment>) wrapperLookup.getOrThrow(RegistryKeys.ENCHANTMENT);
-        Optional<RegistryEntry.Reference<Enchantment>> optional = reg.getEntry(enchantment.getValue());
-        RegistryEntry.Reference<Enchantment> registryEntry = optional.orElseThrow();
-        return registryEntry;
+    public static Holder<Enchantment> getEnchantmentRegistryEntry(HolderLookup.Provider wrapperLookup, ResourceKey<Enchantment> enchantment) {
+        return wrapperLookup.lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(enchantment);
     }
 
-    public static void addEnchantment(World world, ItemStack stack, RegistryKey<Enchantment> enchantment, int level){
-
-        DynamicRegistryManager drm = world.getRegistryManager();
-        Registry<Enchantment> reg = drm.getOrThrow(RegistryKeys.ENCHANTMENT);
-        Optional<RegistryEntry.Reference<Enchantment>> optional = reg.getEntry(enchantment.getValue());
-        RegistryEntry.Reference<Enchantment> registryEntry = optional.orElseThrow();
-        stack.addEnchantment(registryEntry, level);
-
+    public static void addEnchantment(Level world, ItemStack stack, ResourceKey<Enchantment> enchantment, int level) {
+        Holder<Enchantment> registryEntry = world.registryAccess()
+                .lookupOrThrow(Registries.ENCHANTMENT)
+                .getOrThrow(enchantment);
+        stack.enchant(registryEntry, level);
     }
-
 }

@@ -1,25 +1,25 @@
 package com.infiniteplay.temporaldisjunction.packets;
 
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
 
-public record RegionUpdateS2CPacket(byte[] bytes) implements CustomPayload, RawBytePacket  {
+public record RegionUpdateS2CPacket(byte[] bytes) implements CustomPacketPayload, RawBytePacket  {
 
 
-    public static final Identifier ID_RAW = Identifier.of("quantum", "region_update");
-    public static final Id<RegionUpdateS2CPacket> ID = new Id<>(ID_RAW);
-    public static final PacketCodec<RegistryByteBuf, RegionUpdateS2CPacket> CODEC =
-            PacketCodec.tuple(PacketCodecs.BYTE_ARRAY, RegionUpdateS2CPacket::bytes, RegionUpdateS2CPacket::new);
+    public static final Identifier ID_RAW = Identifier.parse("quantum:region_update");
+    public static final Type<RegionUpdateS2CPacket> ID = new Type<>(ID_RAW);
+    public static final StreamCodec<RegistryFriendlyByteBuf, RegionUpdateS2CPacket> CODEC =
+            ByteBufCodecs.BYTE_ARRAY.map(RegionUpdateS2CPacket::new, RegionUpdateS2CPacket::bytes).cast();
 
-    public RegionUpdateS2CPacket(PacketByteBuf buf) {
+    public RegionUpdateS2CPacket(FriendlyByteBuf buf) {
         this(toByteArray(buf));
     }
 
-    private static byte[] toByteArray(PacketByteBuf buf) {
+    private static byte[] toByteArray(FriendlyByteBuf buf) {
         byte[] arr = new byte[buf.readableBytes()];
         buf.getBytes(0, arr);
         return arr;
@@ -27,7 +27,7 @@ public record RegionUpdateS2CPacket(byte[] bytes) implements CustomPayload, RawB
 
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

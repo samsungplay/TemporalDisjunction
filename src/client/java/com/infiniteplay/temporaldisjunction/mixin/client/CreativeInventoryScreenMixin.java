@@ -1,42 +1,46 @@
 package com.infiniteplay.temporaldisjunction.mixin.client;
 
 import com.infiniteplay.temporaldisjunction.packets.WriteMemoryC2SPacket;
+import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemGroup;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.registry.Registries;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.CreativeModeTab;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(CreativeInventoryScreen.class)
+@Mixin(CreativeModeInventoryScreen.class)
 public class CreativeInventoryScreenMixin {
 
-    @Shadow private static ItemGroup selectedTab;
+    @Shadow private static CreativeModeTab selectedTab;
 
-    @Inject(at=@At(value="HEAD"),method="setSelectedTab")
-    private void onSetSelectedTab(ItemGroup itemGroup, CallbackInfo info) {
+    @Inject(at=@At(value="HEAD"),method="selectTab")
+    private void onSetSelectedTab(CreativeModeTab itemGroup, CallbackInfo info) {
 //        TemporalDisjunctionMod.LOGGER.info("item:" + itemGroup.getName());
 
-        PlayerEntity player = MinecraftClient.getInstance().player;
+        Player player = Minecraft.getInstance().player;
 
         if(player != null) {
-            PacketByteBuf packet = PacketByteBufs.create();
-            packet.writeString("creativeinventory_selecttab");
-            packet.writeString(player.getEntityWorld().getRegistryKey().getValue().toString());
-            packet.writeDouble(player.getEntityPos().x);
-            packet.writeDouble(player.getEntityPos().y);
-            packet.writeDouble(player.getEntityPos().z);
-            packet.writeUuid(player.getUuid());
-            NbtCompound nbt = new NbtCompound();
-            nbt.put("itemGroup", Registries.ITEM_GROUP.getCodec(), selectedTab);
+            FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+            packet.writeUtf("creativeinventory_selecttab");
+            packet.writeUtf(player.level().dimension().identifier().toString());
+            packet.writeDouble(player.position().x);
+            packet.writeDouble(player.position().y);
+            packet.writeDouble(player.position().z);
+            packet.writeUUID(player.getUUID());
+            CompoundTag nbt = new CompoundTag();
+            BuiltInRegistries.CREATIVE_MODE_TAB.byNameCodec()
+                    .encodeStart(NbtOps.INSTANCE, selectedTab)
+                    .result()
+                    .ifPresent(encoded -> nbt.put("itemGroup", encoded));
             packet.writeNbt(nbt);
             ClientPlayNetworking.send(new WriteMemoryC2SPacket(packet));
         }

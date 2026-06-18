@@ -1,23 +1,25 @@
 package com.infiniteplay.temporaldisjunction.mixin.client;
 
-import net.minecraft.client.gui.hud.InGameHud;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.Gui;
+import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-@Mixin(InGameHud.class)
+@Mixin(Gui.class)
 public interface IInGameHud {
     @Accessor("title")
-    Text getTitle();
+    Component getTitle();
 
     @Accessor("subtitle")
-    Text getSubTitle();
+    Component getSubTitle();
 
-    @Accessor
+    @Accessor("titleFadeInTime")
     int getTitleFadeInTicks();
-    @Accessor
+
+    @Accessor("titleFadeOutTime")
     int getTitleFadeOutTicks();
-    @Accessor
+
+    @Accessor("titleStayTime")
     int getTitleRemainTicks();
 
 }

@@ -2,69 +2,69 @@ package com.infiniteplay.temporaldisjunction;
 
 import com.infiniteplay.temporaldisjunction.mixin.*;
 import com.infiniteplay.temporaldisjunction.packets.*;
-import com.infiniteplay.temporaldisjunction.packets.ParticleS2CPacket;
-import com.mojang.logging.LogUtils;
-import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.advancement.AdvancementEntry;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.*;
-import net.minecraft.entity.*;
-import net.minecraft.entity.attribute.EntityAttribute;
-import net.minecraft.entity.attribute.EntityAttributeModifier;
-import net.minecraft.entity.data.DataTracker;
-import net.minecraft.entity.data.TrackedData;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.mob.MobEntity;
-import net.minecraft.entity.passive.AbstractHorseEntity;
-import net.minecraft.entity.passive.VillagerEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.inventory.Inventory;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.network.packet.s2c.play.*;
-import net.minecraft.recipe.RecipeEntry;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.scoreboard.*;
-import net.minecraft.screen.*;
+import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.*;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ChunkHolder;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.storage.NbtReadView;
-import net.minecraft.storage.NbtWriteView;
-import net.minecraft.text.Text;
-import net.minecraft.util.ErrorReporter;
-import net.minecraft.util.Hand;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.GlobalPos;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.village.TradeOfferList;
-import net.minecraft.village.VillagerGossips;
-import net.minecraft.world.GameMode;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldProperties;
-import net.minecraft.world.border.WorldBorder;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.Container;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.gossip.GossipContainer;
+import net.minecraft.world.entity.animal.equine.AbstractHorse;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.npc.villager.VillagerData;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.*;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.trading.MerchantOffers;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.entity.*;
+import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.storage.LevelData;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.*;
 
 import java.util.*;
 
 public class MemoryBundle {
 
     public enum MemoryType {
-        ENTITY_SPAWN, ENTITY_DESTROY, ENTITY_POSITION, ENTITY_DAMAGED, ENTITY_DATA, ENTITY_MOUNT, ENTITY_DISMOUNT, ENTITY_EQUIP, PLAYER_JOIN, BLOCK_UPDATE, HAND_SWING, SET_WORLD_SPAWN, SET_PLAYER_SPAWN, LEASH_UPDATE, HUNGER_UPDATE, EXP_UPDATE, PLAYER_DIMENSION_UPDATE, OPEN_SCREEN, PLAYER_INVENTORY_UPDATE, ENTITY_INVENTORY_UPDATE, CLOSE_SCREEN, CREATIVE_INVENTORY_SELECT_TAB,
-        BLOCK_ENTITY_INVENTORY_UPDATE, SCREEN_PROPERTY_UPDATE, BLOCK_ENTITY_UPDATE, BLOCK_ANIMATION, BLOCK_BREAKING_INFO, GAME_STATE_UPDATE, TIME_SKIP, ADVANCEMENT_UPDATE, RECIPE_BOOK_UPDATE, SOUND, STATUS_EFFECT_UPDATE, PARTICLES, SET_CAMERA_ENTITY, WORLD_BORDER_UPDATE, TITLE_UPDATE, SCOREBOARD_UPDATE, TEAM_UPDATE, ENTITY_ATTRIBUTE_UPDATE, OFFERS_UPDATE, VILLAGER_EXP_UPDATE, VILLAGER_GOSSIPS_UPDATE, SLOT,
+        ENTITY_SPAWN, ENTITY_DESTROY, ENTITY_POSITION, ENTITY_DAMAGED, ENTITY_DATA, ENTITY_TARGET_UPDATE, BRAIN_STATE, ENTITY_MOUNT, ENTITY_DISMOUNT, ENTITY_EQUIP, PLAYER_JOIN, BLOCK_UPDATE, HAND_SWING, SET_WORLD_SPAWN, SET_PLAYER_SPAWN, LEASH_UPDATE, HUNGER_UPDATE, EXP_UPDATE, PLAYER_DIMENSION_UPDATE, OPEN_SCREEN, PLAYER_INVENTORY_UPDATE, ENTITY_INVENTORY_UPDATE, CLOSE_SCREEN, CREATIVE_INVENTORY_SELECT_TAB,
+        BLOCK_ENTITY_INVENTORY_UPDATE, SCREEN_PROPERTY_UPDATE, BLOCK_ENTITY_UPDATE, BLOCK_ANIMATION, BLOCK_BREAKING_INFO, GAME_STATE_UPDATE, WEATHER_UPDATE, TIME_SKIP, ADVANCEMENT_UPDATE, RECIPE_BOOK_UPDATE, STATUS_EFFECT_UPDATE, SET_CAMERA_ENTITY, WORLD_BORDER_UPDATE, TITLE_UPDATE, SCOREBOARD_UPDATE, TEAM_UPDATE, ENTITY_ATTRIBUTE_UPDATE, OFFERS_UPDATE, VILLAGER_EXP_UPDATE, VILLAGER_PROGRESS_UPDATE, VILLAGER_GOSSIPS_UPDATE, SLOT,
         ENDER_CHEST_INVENTORY_UPDATE
     }
 
     MemoryType type;
     Object[] content;
+    private long rewindSequence;
 
     public MemoryBundle(MemoryType type, Object... content) {
         this.type = type;
@@ -75,103 +75,36 @@ public class MemoryBundle {
             if (cont instanceof BlockPos) {
                 BlockPos blockPos = (BlockPos) cont;
                 content[i] = new BlockPos(blockPos.getX(), blockPos.getY(), blockPos.getZ());
-            } else if (cont instanceof RegistryKey<?>) {
-                content[i] = RegistryKey.of(RegistryKeys.WORLD, ((RegistryKey<?>) cont).getValue());
+            } else if (cont instanceof ResourceKey<?>) {
+                content[i] = ResourceKey.create(Registries.DIMENSION, ((ResourceKey<?>) cont).identifier());
             } else if (cont instanceof UUID) {
                 content[i] = UUID.fromString(cont.toString());
+            } else if (cont instanceof CompoundTag compoundTag) {
+                content[i] = compoundTag.copy();
             }
 
         }
 
+    }
+
+    long getRewindSequence() {
+        return rewindSequence;
+    }
+
+    void setRewindSequence(long rewindSequence) {
+        this.rewindSequence = rewindSequence;
     }
 
     public static Set<String> clientOverlapList = new HashSet<>();
-
-    public static ServerPlayerEntity getResponsiblePlayer(MemoryBundle memory, Vec3d eventPos, MinecraftServer server) {
-
-        if (memory.type == MemoryType.SOUND) {
-
-            RegistryKey<World> dimension = (RegistryKey<World>) memory.content[0];
-
-            ServerWorld world = server.getWorld(dimension);
-
-            if (world == null) {
-                return null;
-            }
-
-            float volume = (float) memory.content[5];
-            double distance = 16.0 * Math.max(1.0f, volume);
-            double distanceSq = distance * distance;
-
-            return PlayerLookup.tracking(world, BlockPos.ofFloored(eventPos)).stream()
-                    .filter(player -> player.getEntityPos().squaredDistanceTo(eventPos) < distanceSq)
-                    .min(Comparator.comparing(player -> player.getUuid()))
-                    .orElse(null);
-
-
-        } else if (memory.type == MemoryType.PARTICLES) {
-
-            RegistryKey<World> dimension = (RegistryKey<World>) memory.content[2];
-            ServerWorld world = server.getWorld(dimension);
-            if (world == null) {
-                return null;
-            }
-            return PlayerLookup.tracking(world, BlockPos.ofFloored(eventPos)).stream()
-                    .sorted(Comparator.comparing(player -> player.getUuid())) // or distance
-                    .filter(player -> player.getEntityPos().squaredDistanceTo(eventPos) < 512 * 512)
-                    .findFirst()
-                    .orElse(null);
-
-        } else if (memory.type == MemoryType.BLOCK_ENTITY_UPDATE) {
-
-            ServerWorld world = server.getWorld((RegistryKey<World>) memory.content[0]);
-            if (world == null) {
-                return null;
-            }
-
-            return PlayerLookup.tracking(world, BlockPos.ofFloored(eventPos)).stream()
-                    .min(Comparator.comparing(player -> player.getUuid()))
-                    .orElse(null);
-
-
-        } else if (memory.type == MemoryType.WORLD_BORDER_UPDATE) {
-
-            Collection<ServerPlayerEntity> players = PlayerLookup.all(server);
-
-            if (!players.isEmpty())
-                return players.stream().findFirst().get();
-
-
-        }
-
-        return null;
-
-    }
-
-    public static boolean shouldSave(ServerPlayerEntity fromPlayer, MinecraftServer server, Vec3d eventPos, MemoryBundle memory) {
-        ServerPlayerEntity player = getResponsiblePlayer(memory, eventPos, server);
-        return player != null && fromPlayer != null && fromPlayer.getUuid().equals(player.getUuid());
-    }
-
 
     public void logOverLap() {
 
         String hash = "";
         if (type == MemoryType.BLOCK_ENTITY_UPDATE) {
 
-            hash = this.type.name() + "@" + this.content[content.length - 1] + "@" + ((BlockPos) content[1]).toShortString() + "@" + ((RegistryKey<World>) content[0]).getValue().toString();
-
-        } else if (type == MemoryType.SOUND) {
-
-
-            hash = this.type.name() + "@" + this.content[content.length - 1] + "@" + ((Vec3d) content[1]).toString() + "@" + ((Identifier) content[3]).toString() + "@" + ((RegistryKey<World>) content[0]).getValue().toString();
-
-        } else if (type == MemoryType.PARTICLES) {
-
-
-            hash = this.type.name() + "@" + this.content[content.length - 1] + "@" + ((Vec3d) content[0]).toString() + "@" + (int) content[1] + "@" + ((RegistryKey<World>) content[3]).getValue().toString();
+            hash = this.type.name() + "@" + this.content[content.length - 1] + "@" + ((BlockPos) content[1]).toShortString() + "@" + ((ResourceKey<Level>) content[0]).identifier().toString();
         } else if (type == MemoryType.WORLD_BORDER_UPDATE) {
-            hash = this.type.name() + "@" + this.content[content.length - 1] + "@" + ((RegistryKey<World>) content[0]).getValue().toString();
+            hash = this.type.name() + "@" + this.content[content.length - 1] + "@" + ((ResourceKey<Level>) content[0]).identifier().toString();
         }
 
         clientOverlapList.add(hash);
@@ -182,17 +115,9 @@ public class MemoryBundle {
         String hash = "";
         if (memoryBundle.type == MemoryType.BLOCK_ENTITY_UPDATE) {
 
-            hash = memoryBundle.type.name() + "@" + memoryBundle.content[memoryBundle.content.length - 1] + "@" + ((BlockPos) memoryBundle.content[1]).toShortString() + "@" + ((RegistryKey<World>) memoryBundle.content[0]).getValue().toString();
-        } else if (memoryBundle.type == MemoryType.SOUND) {
-            hash = memoryBundle.type.name() + "@" + memoryBundle.content[memoryBundle.content.length - 1] + "@" + ((Vec3d) memoryBundle.content[1]).toString() + "@" + ((Identifier) memoryBundle.content[3]).toString() + "@" + ((RegistryKey<World>) memoryBundle.content[0]).getValue().toString();
-
-        } else if (memoryBundle.type == MemoryType.PARTICLES) {
-
-
-            hash = memoryBundle.type.name() + "@" + memoryBundle.content[memoryBundle.content.length - 1] + "@" + ((Vec3d) memoryBundle.content[0]).toString() + "@" + (int) (memoryBundle.content[1]) + "@" + ((RegistryKey<World>) memoryBundle.content[3]).getValue().toString();
-
+            hash = memoryBundle.type.name() + "@" + memoryBundle.content[memoryBundle.content.length - 1] + "@" + ((BlockPos) memoryBundle.content[1]).toShortString() + "@" + ((ResourceKey<Level>) memoryBundle.content[0]).identifier().toString();
         } else if (memoryBundle.type == MemoryType.WORLD_BORDER_UPDATE) {
-            hash = memoryBundle.type.name() + "@" + memoryBundle.content[memoryBundle.content.length - 1] + "@" + ((RegistryKey<World>) memoryBundle.content[0]).getValue().toString();
+            hash = memoryBundle.type.name() + "@" + memoryBundle.content[memoryBundle.content.length - 1] + "@" + ((ResourceKey<Level>) memoryBundle.content[0]).identifier().toString();
         }
 
 
@@ -204,178 +129,158 @@ public class MemoryBundle {
 
         if (type == MemoryType.ENTITY_SPAWN) {
             UUID entityUUID = (UUID) content[0];
-            RegistryKey<World> dimension = (RegistryKey<World>) content[1];
-            Vec3d spawnPos = (Vec3d) content[2];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[1];
+            Vec3 spawnPos = (Vec3) content[2];
 
-            Entity entity = server.getWorld(dimension).getEntity(entityUUID);
+            Entity entity = server.getLevel(dimension).getEntity(entityUUID);
 
-            if (region.contains(spawnPos) && entity != null && region.contains(entity.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+            if (region.contains(spawnPos) && entity != null && region.contains(entity.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
 
                 entity.remove(Entity.RemovalReason.DISCARDED);
 
 
-                EntitiesDestroyS2CPacket packet = new EntitiesDestroyS2CPacket(entity.getId());
+                ClientboundRemoveEntitiesPacket packet = new ClientboundRemoveEntitiesPacket(entity.getId());
 
-                for (ServerPlayerEntity player : server.getWorld(dimension).getPlayers()) {
-                    player.networkHandler.sendPacket(packet);
+                for (ServerPlayer player : server.getLevel(dimension).players()) {
+                    player.connection.send(packet);
                 }
 
                 entity.tick();
 
                 TemporalDisjunctionMod.entityVelocityMap.remove(entityUUID);
 
-                //TemporalDisjunctionMod.LOGGER.info("entity rewind killed: " + entity.getUuid());
+                //TemporalDisjunctionMod.LOGGER.info("entity rewind killed: " + entity.getUUID());
                 return true;
             }
 
         } else if (type == MemoryType.TIME_SKIP) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
             long timeOfDay = (long) content[1];
             String id = (String) content[2];
 
-            if (region.dimension.equals(dimension.getValue().toString()) && id == null) {
+            if (region.dimension.equals(dimension.identifier().toString())
+                    && (id == null || Objects.equals(region.id, id))) {
                 region.timeOfDay = timeOfDay;
-            } else if (region.dimension.equals(dimension.getValue().toString()) && region.id.equals(id)) {
-                region.timeOfDay = timeOfDay;
-                return true;
+                return id != null;
             }
 
         } else if (type == MemoryType.SET_CAMERA_ENTITY) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID cameraEntityUUID = (UUID) content[2];
             UUID playerEntityUUID = (UUID) content[3];
 
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerEntityUUID);
+            ServerPlayer player = server.getPlayerList().getPlayer(playerEntityUUID);
 
-            if (player != null && region.contains(player.getEntityPos()) && region.contains(pos) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
-                Entity cameraEntity = server.getWorld(dimension).getEntity(cameraEntityUUID);
+            if (player != null && region.contains(player.position()) && region.contains(pos) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
+                Entity cameraEntity = server.getLevel(dimension).getEntity(cameraEntityUUID);
                 if (cameraEntity != null) {
-                    player.setCameraEntity(cameraEntity);
+                    player.setCamera(cameraEntity);
                 }
                 return true;
             }
 
         } else if (type == MemoryType.LEASH_UPDATE) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
             UUID targetEntityUUID = (UUID) content[1];
             UUID previousLeashHolderUUID = (UUID) content[2];
 
-            Entity targetEntity = server.getWorld(dimension).getEntity(targetEntityUUID);
+            Entity targetEntity = server.getLevel(dimension).getEntity(targetEntityUUID);
 
-            if (targetEntity instanceof MobEntity && !TemporalDisjunctionUnit.isEntityImmune(targetEntity) && region.contains(targetEntity.getEntityPos()) &&
-                    region.dimension.equals(dimension.getValue().toString())) {
-                MobEntity mobEntity = (MobEntity) targetEntity;
+            if (targetEntity instanceof Mob && !TemporalDisjunctionUnit.isEntityImmune(targetEntity) && region.contains(targetEntity.position()) &&
+                    region.dimension.equals(dimension.identifier().toString())) {
+                Mob mobEntity = (Mob) targetEntity;
                 if (previousLeashHolderUUID == null) {
-                    mobEntity.detachLeashWithoutDrop();
+                    mobEntity.removeLeash();
                 } else {
-                    Entity previousLeashHolder = server.getWorld(dimension).getEntity(previousLeashHolderUUID);
+                    Entity previousLeashHolder = server.getLevel(dimension).getEntity(previousLeashHolderUUID);
                     if (previousLeashHolder != null) {
-                        mobEntity.attachLeash(previousLeashHolder, true);
+                        mobEntity.setLeashedTo(previousLeashHolder, true);
                     }
                 }
                 return true;
             }
 
         } else if (type == MemoryType.BLOCK_ANIMATION) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
             BlockPos pos = (BlockPos) content[1];
-            int type = (int) content[2];
-            int data = (int) content[3];
+            Block block;
+            int type;
+            int data;
+            if (content[2] instanceof Block eventBlock) {
+                block = eventBlock;
+                type = (int) content[3];
+                data = (int) content[4];
+            } else {
+                block = server.getLevel(dimension).getBlockState(pos).getBlock();
+                type = (int) content[2];
+                data = (int) content[3];
+            }
 
 
-            Vec3d vector = new Vec3d(pos.getX(), pos.getY(), pos.getZ());
+            Vec3 vector = new Vec3(pos.getX(), pos.getY(), pos.getZ());
 
-            if (region.contains(vector) && region.dimension.equals(dimension.getValue().toString())) {
-                server.getWorld(dimension).addSyncedBlockEvent(pos, server.getWorld(dimension).getBlockState(pos).getBlock(), type, data);
+            if (region.contains(vector) && region.dimension.equals(dimension.identifier().toString())) {
+                server.getLevel(dimension).blockEvent(pos, block, type, data);
                 return true;
             }
 
         } else if (type == MemoryType.BLOCK_BREAKING_INFO) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
             BlockPos pos = (BlockPos) content[1];
-            Vec3d vector = new Vec3d(pos.getX(), pos.getY(), pos.getZ());
+            Vec3 vector = new Vec3(pos.getX(), pos.getY(), pos.getZ());
 
             int progress = (int) content[2];
 
-            if (region.contains(vector) && region.dimension.equals(dimension.getValue().toString())) {
-                server.getWorld(dimension).setBlockBreakingInfo(Integer.MIN_VALUE, pos, progress);
+            if (region.contains(vector) && region.dimension.equals(dimension.identifier().toString())) {
+                server.getLevel(dimension).destroyBlockProgress(Integer.MIN_VALUE, pos, progress);
                 return true;
             }
 
 
+        } else if (type == MemoryType.WEATHER_UPDATE) {
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            String regionId = (String) content[1];
+
+            if (!region.dimension.equals(dimension.identifier().toString())
+                    || (regionId != null && !Objects.equals(region.id, regionId))) {
+                return false;
+            }
+
+            ServerLevel level = server.getLevel(dimension);
+            if (level == null) {
+                return false;
+            }
+
+            region.clearWeatherTime = (int) content[2];
+            region.rainTime = (int) content[3];
+            region.thunderTime = (int) content[4];
+            region.isRaining = (boolean) content[5];
+            region.isThundering = (boolean) content[6];
+            region.rainGradientPrev = (float) content[7];
+            region.rainGradient = (float) content[8];
+            region.thunderGradientPrev = (float) content[9];
+            region.thunderGradient = (float) content[10];
+            region.syncWeatherToPlayers(level);
+            return regionId != null;
         } else if (type == MemoryType.GAME_STATE_UPDATE) {
 
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
 
-            GameStateChangeS2CPacket packet = (GameStateChangeS2CPacket) content[1];
+            ClientboundGameEventPacket packet = (ClientboundGameEventPacket) content[1];
 
 
-            if (region.dimension.equals(dimension.getValue().toString())) {
+            if (region.dimension.equals(dimension.identifier().toString())) {
 
-                if (packet.getReason() == GameStateChangeS2CPacket.RAIN_GRADIENT_CHANGED) {
-                    String id = (String) content[5];
-                    if (id == null || region.id.equals(id)) {
-                        region.sendPackets(packet, server.getWorld(dimension));
-                        region.rainGradientPrev = region.rainGradient;
-                        region.rainGradient = packet.getValue();
-                        region.clearWeatherTime = (int) content[2];
-                        region.rainTime = (int) content[3];
-                        region.thunderTime = (int) content[4];
-                        if (region.id.equals(id)) {
-                            return true;
-                        }
-                    }
-                } else if (packet.getReason() == GameStateChangeS2CPacket.THUNDER_GRADIENT_CHANGED) {
-                    String id = (String) content[5];
-                    if (id == null || region.id.equals(id)) {
-                        region.sendPackets(packet, server.getWorld(dimension));
-                        region.thunderGradientPrev = region.thunderGradient;
-                        region.thunderGradient = packet.getValue();
-                        region.clearWeatherTime = (int) content[2];
-                        region.rainTime = (int) content[3];
-                        region.thunderTime = (int) content[4];
-                        if (region.id.equals(id)) {
-                            return true;
-                        }
-                    }
+                if (packet.getEvent() == ClientboundGameEventPacket.CHANGE_GAME_MODE) {
 
-                } else if (packet.getReason() == GameStateChangeS2CPacket.RAIN_STARTED) {
-                    String id = (String) content[5];
-                    if (id == null || region.id.equals(id)) {
-                        region.sendPackets(new GameStateChangeS2CPacket(GameStateChangeS2CPacket.RAIN_STOPPED, 0.0f), server.getWorld(dimension));
-                        region.isRaining = false;
-                        region.isThundering = false;
-                        region.clearWeatherTime = (int) content[2];
-                        region.rainTime = (int) content[3];
-                        region.thunderTime = (int) content[4];
-                        if (region.id.equals(id)) {
-                            return true;
-                        }
-                    }
-                } else if (packet.getReason() == GameStateChangeS2CPacket.RAIN_STOPPED) {
-                    String id = (String) content[5];
-                    if (id == null || region.id.equals(id)) {
-                        region.sendPackets(new GameStateChangeS2CPacket(GameStateChangeS2CPacket.RAIN_STARTED, 0.0f), server.getWorld(dimension));
-                        region.isRaining = true;
-                        if (region.thunderGradient > 0)
-                            region.isThundering = true;
-                        region.clearWeatherTime = (int) content[2];
-                        region.rainTime = (int) content[3];
-                        region.thunderTime = (int) content[4];
-                        if (region.id.equals(id)) {
-                            return true;
-                        }
-                    }
-                } else if (packet.getReason() == GameStateChangeS2CPacket.GAME_MODE_CHANGED) {
+                    ServerPlayer player = server.getPlayerList().getPlayer((UUID) content[2]);
 
-                    ServerPlayerEntity player = server.getPlayerManager().getPlayer((UUID) content[2]);
+                    Vec3 pos = (Vec3) content[3];
 
-                    Vec3d pos = (Vec3d) content[3];
+                    if (player != null && region.contains(player.position()) && region.contains(pos) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
 
-                    if (player != null && region.contains(player.getEntityPos()) && region.contains(pos) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
-
-                        player.changeGameMode((GameMode) content[4]);
+                        player.setGameMode((GameType) content[4]);
 
                         return true;
 
@@ -387,29 +292,20 @@ public class MemoryBundle {
 
         } else if (type == MemoryType.OFFERS_UPDATE) {
 
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID uuid = (UUID) content[2];
 
-            Entity entity = server.getWorld(dimension).getEntity(uuid);
+            Entity entity = server.getLevel(dimension).getEntity(uuid);
 
-            if (region.dimension.equals(dimension.getValue().toString()) && region.contains(pos) && entity instanceof VillagerEntity && region.contains(entity.getEntityPos()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+            if (region.dimension.equals(dimension.identifier().toString()) && region.contains(pos) && entity instanceof Villager && region.contains(entity.position()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
 
-                TradeOfferList list = (TradeOfferList) content[3];
+                MerchantOffers list = (MerchantOffers) content[3];
 
-                ((VillagerEntity) entity).setOffers(list);
+                ((Villager) entity).setOffers(list);
 
 
-                if (((VillagerEntity) entity).getCustomer() != null) {
-                    PlayerEntity player = ((VillagerEntity) entity).getCustomer();
-
-                    if (player instanceof ServerPlayerEntity) {
-                        if (player.currentScreenHandler instanceof MerchantScreenHandler) {
-                            ((ServerPlayerEntity) player).networkHandler.sendPacket(new SetTradeOffersS2CPacket(player.currentScreenHandler.syncId, list, ((VillagerEntity) entity).getVillagerData().level(), ((VillagerEntity) entity).getExperience(), true, true));
-                        }
-
-                    }
-                }
+                refreshVillagerMerchantViews(server, (Villager) entity, list);
 
                 //TemporalDisjunctionMod.LOGGER.info("offers rewind");
                 return true;
@@ -418,65 +314,92 @@ public class MemoryBundle {
 
         } else if (type == MemoryType.VILLAGER_EXP_UPDATE) {
 
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID uuid = (UUID) content[2];
 
-            Entity entity = server.getWorld(dimension).getEntity(uuid);
+            Entity entity = server.getLevel(dimension).getEntity(uuid);
 
-            if (region.dimension.equals(dimension.getValue().toString()) && region.contains(pos) && entity instanceof VillagerEntity && region.contains(entity.getEntityPos()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+            if (region.dimension.equals(dimension.identifier().toString()) && region.contains(pos) && entity instanceof Villager && region.contains(entity.position()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
 
                 int amount = (int) content[3];
 
-                ((VillagerEntity) entity).setExperience(amount);
+                ((Villager) entity).setVillagerXp(amount);
 
 
-                if (((VillagerEntity) entity).getCustomer() != null) {
-                    PlayerEntity player = ((VillagerEntity) entity).getCustomer();
-
-                    if (player instanceof ServerPlayerEntity) {
-                        if (player.currentScreenHandler instanceof MerchantScreenHandler) {
-                            ((ServerPlayerEntity) player).networkHandler.sendPacket(new SetTradeOffersS2CPacket(player.currentScreenHandler.syncId, ((VillagerEntity) entity).getOffers(), ((VillagerEntity) entity).getVillagerData().level(), ((VillagerEntity) entity).getExperience(), true, true));
-                        }
-
-                    }
-                }
+                refreshVillagerMerchantViews(server, (Villager) entity, ((Villager) entity).getOffers());
 
                 //TemporalDisjunctionMod.LOGGER.info("exp rewind");
                 return true;
 
             }
 
-        } else if (type == MemoryType.VILLAGER_GOSSIPS_UPDATE) {
+        } else if (type == MemoryType.VILLAGER_PROGRESS_UPDATE) {
 
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID uuid = (UUID) content[2];
 
-            Entity entity = server.getWorld(dimension).getEntity(uuid);
+            Entity entity = server.getLevel(dimension).getEntity(uuid);
 
-            if (region.dimension.equals(dimension.getValue().toString()) && region.contains(pos) && entity instanceof VillagerEntity && region.contains(entity.getEntityPos()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+            if (region.dimension.equals(dimension.identifier().toString()) && region.contains(pos) && entity instanceof Villager && region.contains(entity.position()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
 
-                NbtCompound nbt = (NbtCompound) content[3];
+                Villager villager = (Villager) entity;
+                VillagerData data = (VillagerData) content[3];
+                int levelUpTimer = (int) content[4];
+                boolean levelingUp = (boolean) content[5];
+                long lastRestockTime = content.length > 6 ? (long) content[6] : 0L;
+                int restocksToday = content.length > 7 ? (int) content[7] : 0;
+                long lastRestockCheckTime = content.length > 8 ? (long) content[8] : 0L;
 
-                VillagerGossips rememberedGossips = nbt.get("gossips", VillagerGossips.CODEC).get();
+                villager.setVillagerData(data);
+                ((IVillagerEntity) villager).setLevelUpTimer(levelUpTimer);
+                ((IVillagerEntity) villager).setLevelingUp(levelingUp);
+                ((IVillagerEntity) villager).setLastRestockTime(lastRestockTime);
+                ((IVillagerEntity) villager).setRestocksToday(restocksToday);
+                ((IVillagerEntity) villager).setLastRestockCheckTime(lastRestockCheckTime);
+
+                refreshVillagerMerchantViews(server, villager, villager.getOffers());
+
+                return true;
+
+            }
+
+        } else if (type == MemoryType.VILLAGER_GOSSIPS_UPDATE) {
+
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
+            UUID uuid = (UUID) content[2];
+
+            Entity entity = server.getLevel(dimension).getEntity(uuid);
+
+            if (region.dimension.equals(dimension.identifier().toString()) && region.contains(pos) && entity instanceof Villager && region.contains(entity.position()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+
+                CompoundTag nbt = (CompoundTag) content[3];
+
+                GossipContainer rememberedGossips = nbt.read("gossips", GossipContainer.CODEC).get();
+                long lastGossipTime = content.length > 4 ? (long) content[4] : 0L;
+                long lastGossipDecayTime = content.length > 5 ? (long) content[5] : 0L;
 
                 ((VillagerEntityAccessor) entity).setGossip(rememberedGossips);
+                ((IVillagerEntity) entity).setGossipStartTime(lastGossipTime);
+                ((IVillagerEntity) entity).setLastGossipDecayTime(lastGossipDecayTime);
+                recomputeVillagerSpecialPricesForOpenMenus(server, (Villager) entity);
 
                 return true;
             }
 
         } else if (type == MemoryType.SLOT) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID uuid = (UUID) content[2];
             int slot = (int) content[3];
 
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(uuid);
+            ServerPlayer player = server.getPlayerList().getPlayer(uuid);
 
 
-            if (player != null && region.contains(player.getEntityPos()) && region.contains(pos) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
-                PacketByteBuf buf = PacketByteBufs.create();
+            if (player != null && region.contains(player.position()) && region.contains(pos) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
+                FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
 
                 buf.writeInt(slot);
 
@@ -489,65 +412,64 @@ public class MemoryBundle {
             }
         } else if (type == MemoryType.SCOREBOARD_UPDATE) {
 
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
             EntityType entityType = (EntityType) content[1];
             UUID uuid = (UUID) content[2];
 
-            Entity entity = entityType != EntityType.PLAYER ? server.getWorld(dimension).getEntity(uuid) : server.getPlayerManager().getPlayer(uuid);
+            Entity entity = entityType != EntityType.PLAYER ? server.getLevel(dimension).getEntity(uuid) : server.getPlayerList().getPlayer(uuid);
 
-            if (entity != null && region.contains(entity.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+            if (entity != null && region.contains(entity.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
                 String type = (String) content[3];
                 if (type.equals("set")) {
                     String objectiveName = (String) content[4];
                     int prevScore = (int) content[5];
                     Scoreboard scoreboard = server.getScoreboard();
-                    ScoreboardObjective objective = scoreboard.getNullableObjective(objectiveName);
+                    Objective objective = scoreboard.getObjective(objectiveName);
                     if (objective != null) {
-                        ScoreAccess scoreAccess = scoreboard.getOrCreateScore(entity, objective);
-                        scoreAccess.setScore(prevScore);
+                        ScoreAccess scoreAccess = scoreboard.getOrCreatePlayerScore(entity, objective);
+                        scoreAccess.set(prevScore);
                     }
 
                 } else if (type.equals("reset")) {
                     String objectiveName = (String) content[4];
                     Scoreboard scoreboard = server.getScoreboard();
-                    ScoreboardObjective objective = scoreboard.getNullableObjective(objectiveName);
+                    Objective objective = scoreboard.getObjective(objectiveName);
                     if (objective != null)
-                        scoreboard.removeScore(entity, objective);
+                        scoreboard.resetSinglePlayerScore(entity, objective);
                 }
                 return true;
             }
         } else if (type == MemoryType.ENTITY_DESTROY) {
             UUID entityUUID = (UUID) content[0];
-            RegistryKey<World> dimension = (RegistryKey<World>) content[1];
-            NbtWriteView data = (NbtWriteView) content[2];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[1];
+            TagValueOutput data = (TagValueOutput) content[2];
             EntityType entityType = (EntityType) content[3];
-            Vec3d pos = (Vec3d) content[4];
+            Vec3 pos = (Vec3) content[4];
             float yaw = (float) content[5];
             float pitch = (float) content[6];
+            ServerLevel level = server.getLevel(dimension);
 
-            if (!region.contains(pos) || !region.dimension.equals(dimension.getValue().toString())) return false;
+            if (!region.contains(pos) || !region.dimension.equals(dimension.identifier().toString())) return false;
+            if (level == null) return false;
 
 
             if (entityType == EntityType.PLAYER) {
 
-                ServerPlayerEntity playerEntity = server.getPlayerManager().getPlayer(entityUUID);
-                if (playerEntity != null && region.contains(playerEntity.getEntityPos()) && !TemporalDisjunctionUnit.isEntityImmune(playerEntity)) {
+                ServerPlayer playerEntity = server.getPlayerList().getPlayer(entityUUID);
+                if (playerEntity != null && region.contains(playerEntity.position()) && !TemporalDisjunctionUnit.isEntityImmune(playerEntity)) {
 
 
-                    playerEntity.teleport(server.getWorld(dimension), pos.getX(), pos.getY(), pos.getZ(), Set.of(), (float) (pitch * 360) / 256.0F, (float) (yaw * 360) / 256.0F, false);
-//                    playerEntity.updateTrackedPosition(pos.getX(), pos.getY(), pos.getZ());
-//                    playerEntity.refreshPositionAfterTeleport(pos);
-//                    playerEntity.setPitch((float) (pitch * 360) / 256.0F);
-//                    playerEntity.setYaw((float) (yaw * 360) / 256.0F);
-//                    playerEntity.updateTrackedPositionAndAngles(pos, playerEntity.getYaw(), playerEntity.getPitch());
+                    playerEntity.teleportTo(level, pos.x, pos.y, pos.z, Set.of(), yaw, pitch, false);
                     ((IEntity) playerEntity).setRemovalReason(null);
                     playerEntity.setHealth(1.0f);
                     ((ILivingEntity) playerEntity).setDeathTime(0);
+                    ((ILivingEntity) playerEntity).temporaldisjunction$setHurtTime(0);
                     ((ILivingEntity) playerEntity).setDead(false);
-                    playerEntity.setPose(EntityPose.STANDING);
-                    playerEntity.calculateDimensions();
-                    playerEntity.closeHandledScreen();
-                    ServerPlayNetworking.send(playerEntity, new PlayerCloseScreenS2CPacket(PacketByteBufs.create()));
+                    ((LivingEntityAccessor) playerEntity).setRewindReviveTicks(60);
+                    playerEntity.setPose(Pose.STANDING);
+                    playerEntity.refreshDimensions();
+                    playerEntity.closeContainer();
+                    ServerPlayNetworking.send(playerEntity, new PlayerCloseScreenS2CPacket(new FriendlyByteBuf(Unpooled.buffer())));
                     playerEntity.tick();
 
                 }
@@ -557,54 +479,38 @@ public class MemoryBundle {
             }
 
 
-            Entity entity = entityType.create(server.getWorld(dimension), SpawnReason.COMMAND);
+            Entity existingEntity = level.getEntity(entityUUID);
+            if (existingEntity != null) {
+                existingEntity.remove(Entity.RemovalReason.DISCARDED);
+            }
 
+            Entity entity = entityType.create(level, EntitySpawnReason.COMMAND);
+            if (entity == null) {
+                return false;
+            }
             ((IEntity) entity).setRemovalReason(null);
+            entity.setUUID(entityUUID);
+            entity.load(TagValueInput.create(ProblemReporter.DISCARDING, entity.registryAccess(), data.buildResult()));
+            entity.teleportTo(level, pos.x, pos.y, pos.z, Set.of(), yaw, pitch, false);
 
-
-            entity.setUuid(entityUUID);
-
-            ErrorReporter.Logging logging = new ErrorReporter.Logging(entity.getErrorReporterContext(), LogUtils.getLogger());
-
-            entity.readData(NbtReadView.create(logging, entity.getRegistryManager(), data.getNbt()));
-
-            entity.updatePositionAndAngles(pos.x, pos.y, pos.z, yaw, pitch);
-
-//            if(entity instanceof LightningEntity) {
-//                return;
-//            }
-            if (entity instanceof LivingEntity) {
-
-                ((LivingEntity) entity).setHealth(1.0f);
-                ((ILivingEntity) entity).setDeathTime(0);
-                ((ILivingEntity) entity).setDead(false);
-                entity.setPose(EntityPose.STANDING);
-                entity.calculateDimensions();
-
-
-//                entity.setPose(EntityPose.DYING);
-//                entity.tick();
-//                new Thread(() -> {
-//                    try {
-//                        Thread.sleep(50*20*3);
-//                        server.submit(() -> {
-//                            entity.setPose(EntityPose.STANDING);
-//                            entity.tick();
-//
-//                        });
-//
-//                    } catch (InterruptedException e) {
-//                        e.printStackTrace();
-//                    }
-//
-//                }).start();
+            if (entity instanceof LivingEntity livingEntity) {
+                livingEntity.setHealth(1.0f);
+                ((ILivingEntity) livingEntity).setDeathTime(0);
+                ((ILivingEntity) livingEntity).temporaldisjunction$setHurtTime(0);
+                ((ILivingEntity) livingEntity).setDead(false);
+                ((LivingEntityAccessor) livingEntity).setRewindReviveTicks(60);
+                livingEntity.setPose(Pose.STANDING);
+                livingEntity.refreshDimensions();
             }
 
             if (!TemporalDisjunctionUnit.isEntityImmune(entity)) {
+                if (!level.addFreshEntity(entity)) {
+                    return false;
+                }
 
-                server.getWorld(dimension).spawnEntity(entity);
+                Entity finalEntity = entity;
                 server.submit(() -> {
-                    entity.getEntityWorld().sendEntityStatus(entity, (byte) 127);
+                    finalEntity.level().broadcastEntityEvent(finalEntity, (byte) 127);
                 });
 
 //
@@ -626,35 +532,45 @@ public class MemoryBundle {
 
         } else if (type == MemoryType.ENTITY_DAMAGED) {
             UUID entityUUID = (UUID) content[0];
-            RegistryKey<World> dimension = (RegistryKey<World>) content[1];
-            Vec3d damagedPos = (Vec3d) content[2];
-            Entity entity = server.getWorld(dimension).getEntity(entityUUID);
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[1];
+            Vec3 damagedPos = (Vec3) content[2];
+            Entity entity = server.getLevel(dimension).getEntity(entityUUID);
 
-            if (region.contains(damagedPos) && entity instanceof LivingEntity && region.contains(entity.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
-                entity.getEntityWorld().sendEntityDamage(entity, entity.getDamageSources().generic());
+            if (region.contains(damagedPos) && entity instanceof LivingEntity && region.contains(entity.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+                entity.level().broadcastDamageEvent(entity, entity.damageSources().generic());
                 return true;
             }
 
 
         } else if (type == MemoryType.TEAM_UPDATE) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
             UUID entityUUID = (UUID) content[1];
-            Vec3d pos = (Vec3d) content[2];
+            Vec3 pos = (Vec3) content[2];
             String entityName = (String) content[3];
 
-            Entity entity = server.getWorld(dimension).getEntity(entityUUID);
+            Entity entity = server.getLevel(dimension).getEntity(entityUUID);
 
-            if (region.contains(pos) && entity != null && region.contains(entity.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+            if (region.contains(pos) && entity != null && region.contains(entity.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
                 String type = (String) content[4];
 
                 try {
                     if (type.equals("leave")) {
+                        String teamName = (String) content[5];
+                        PlayerTeam team = server.getScoreboard().getPlayerTeam(teamName);
+                        if (team == null) {
+                            return true;
+                        }
 
-                        server.getScoreboard().addScoreHolderToTeam(entityName, (Team) content[5]);
+                        server.getScoreboard().addPlayerToTeam(entityName, team);
 
                     } else if (type.equals("join")) {
+                        String teamName = (String) content[5];
+                        PlayerTeam team = server.getScoreboard().getPlayerTeam(teamName);
+                        if (team == null) {
+                            return true;
+                        }
 
-                        server.getScoreboard().removeScoreHolderFromTeam(entityName, (Team) content[5]);
+                        server.getScoreboard().removePlayerFromTeam(entityName, team);
 
                     }
                 } catch (IllegalStateException ignored) {
@@ -666,20 +582,20 @@ public class MemoryBundle {
 
         } else if (type == MemoryType.ENTITY_POSITION) {
             UUID entityUUID = (UUID) content[0];
-            RegistryKey<World> dimension = (RegistryKey<World>) content[1];
-            Vec3d position = (Vec3d) content[2];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[1];
+            Vec3 position = (Vec3) content[2];
             float pitch = (float) content[3];
             float yaw = (float) content[4];
-            Vec3d velocity = (Vec3d) content[5];
+            Vec3 velocity = (Vec3) content[5];
 
 
-            Entity entity = server.getWorld(dimension).getEntity(entityUUID);
-            if (entity != null && region.contains(position) && region.contains(entity.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+            Entity entity = server.getLevel(dimension).getEntity(entityUUID);
+            if (entity != null && region.contains(position) && region.contains(entity.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
 
                 TemporalDisjunctionMod.entityVelocityMap.put(entityUUID, velocity);
 
-                if (!entity.hasVehicle())
-                    entity.teleport((ServerWorld) entity.getEntityWorld(), position.getX(), position.getY(), position.getZ(), Set.of(), yaw, pitch, false);
+                if (!entity.isPassenger())
+                    entity.teleportTo((ServerLevel) entity.level(), position.x, position.y, position.z, Set.of(), yaw, pitch, false);
 
                 return true;
 
@@ -687,13 +603,58 @@ public class MemoryBundle {
 
         } else if (type == MemoryType.ENTITY_DATA) {
             UUID entityUUID = (UUID) content[0];
-            RegistryKey<World> dimension = (RegistryKey<World>) content[1];
-            Vec3d position = (Vec3d) content[2];
-            Entity entity = server.getWorld(dimension).getEntity(entityUUID);
-            TrackedData<Object> key = (TrackedData<Object>) content[3];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[1];
+            Vec3 position = (Vec3) content[2];
+            Entity entity = server.getLevel(dimension).getEntity(entityUUID);
+            EntityDataAccessor<Object> key = (EntityDataAccessor<Object>) content[3];
             Object value = content[4];
 
-            if (entity != null && region.contains(position) && region.contains(entity.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+            if (entity != null && region.contains(position) && region.contains(entity.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+
+
+                if (entity instanceof LivingEntity livingEntity && key.equals(ILivingEntity.getSLEEPING_POS())) {
+                    Optional<BlockPos> sleepingPos = (Optional<BlockPos>) value;
+                    if (sleepingPos.isPresent()) {
+                        BlockPos bedPos = sleepingPos.get();
+                        livingEntity.startSleeping(bedPos);
+                        if (!livingEntity.isSleeping()) {
+                            livingEntity.getEntityData().set((EntityDataAccessor<Optional<BlockPos>>) (Object) ILivingEntity.getSLEEPING_POS(), sleepingPos, true);
+                            livingEntity.setPose(Pose.SLEEPING);
+                            livingEntity.setPos(bedPos.getX() + 0.5D, bedPos.getY() + 0.6875D, bedPos.getZ() + 0.5D);
+                            livingEntity.setDeltaMovement(Vec3.ZERO);
+                            livingEntity.refreshDimensions();
+                        }
+                    } else if (livingEntity.isSleeping()) {
+                        livingEntity.stopSleeping();
+                    } else {
+                        livingEntity.clearSleepingPos();
+                    }
+
+                    List<SynchedEntityData.DataValue<?>> entries = entity.getEntityData().packDirty();
+                    for (ServerPlayer player : PlayerLookup.tracking(entity)) {
+                        if (entries != null) {
+                            player.connection.send(new ClientboundSetEntityDataPacket(entity.getId(), entries));
+                        }
+                    }
+                    if (entity instanceof ServerPlayer) {
+                        ((ServerPlayer) entity).doTick();
+                    }
+                    return true;
+                }
+
+                if (key.equals(IEntity.getDATA_POSE())) {
+                    entity.getEntityData().set(key, value, true);
+                    entity.refreshDimensions();
+
+                    List<SynchedEntityData.DataValue<?>> entries = entity.getEntityData().packDirty();
+                    for (ServerPlayer player : PlayerLookup.tracking(entity)) {
+                        if (entries != null) {
+                            player.connection.send(new ClientboundSetEntityDataPacket(entity.getId(), entries));
+                        }
+                    }
+                    return true;
+                }
+
                 try {
                     if (key.equals(ILivingEntity.getHEALTH()) && (int) value == 0) {
 
@@ -712,31 +673,79 @@ public class MemoryBundle {
 
                 }
 
-
-                entity.getDataTracker().set(key, value, true);
-                entity.tick();
-
-                List<DataTracker.SerializedEntry<?>> entries = entity.getDataTracker().getDirtyEntries();
-                for (ServerPlayerEntity player : PlayerLookup.tracking(entity)) {
-                    if (entries != null)
-                        player.networkHandler.sendPacket(new EntityTrackerUpdateS2CPacket(entity.getId(), entries));
+                if (entity instanceof LivingEntity livingEntity
+                        && ((LivingEntityAccessor) livingEntity).getRewindReviveTicks() > 0
+                        && key.equals(ILivingEntity.getHEALTH())) {
+                    try {
+                        if ((int) value <= 0) {
+                            value = 1;
+                        }
+                    } catch (ClassCastException e) {
+                        if ((float) value <= 0.0f) {
+                            value = 1.0f;
+                        }
+                    }
                 }
-                if(entity instanceof ServerPlayerEntity) {
-                    ((ServerPlayerEntity) entity).playerTick();
+
+
+                entity.getEntityData().set(key, value, true);
+
+                List<SynchedEntityData.DataValue<?>> entries = entity.getEntityData().packDirty();
+                for (ServerPlayer player : PlayerLookup.tracking(entity)) {
+                    if (entries != null)
+                        player.connection.send(new ClientboundSetEntityDataPacket(entity.getId(), entries));
+                }
+                if(entity instanceof ServerPlayer) {
+                    ((ServerPlayer) entity).doTick();
 
                 }
                 return true;
             }
 
-        } else if (type == MemoryType.WORLD_BORDER_UPDATE) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
+        } else if (type == MemoryType.ENTITY_TARGET_UPDATE) {
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            UUID entityUUID = (UUID) content[1];
+            Vec3 position = (Vec3) content[2];
+            UUID oldTargetUUID = (UUID) content[3];
+            UUID oldLastHurtByMobUUID = (UUID) content[4];
+            EntityReference<LivingEntity> oldPersistentAngerTarget = (EntityReference<LivingEntity>) content[5];
+            long oldPersistentAngerEndTime = (long) content[6];
+            Integer oldLastHurtByMobTimestamp = content.length > 7 ? (Integer) content[7] : null;
+
+            ServerLevel level = server.getLevel(dimension);
+            if (level == null) {
+                return false;
+            }
+            Entity entity = level.getEntity(entityUUID);
+            if (entity instanceof Mob mob
+                    && region.contains(position)
+                    && region.contains(entity.position())
+                    && region.dimension.equals(dimension.identifier().toString())
+                    && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+                LivingEntity oldTarget = oldTargetUUID == null ? null : getLivingEntity(level, oldTargetUUID);
+                LivingEntity oldLastHurtByMob = oldLastHurtByMobUUID == null ? null : getLivingEntity(level, oldLastHurtByMobUUID);
+
+                mob.setTarget(oldTarget);
+                mob.setLastHurtByMob(oldLastHurtByMob);
+                if (oldLastHurtByMobTimestamp != null) {
+                    ((ILivingEntity) mob).temporaldisjunction$setLastHurtByMobTimestamp(oldLastHurtByMobTimestamp);
+                }
+                if (mob instanceof NeutralMob neutralMob) {
+                    neutralMob.setPersistentAngerTarget(oldPersistentAngerTarget);
+                    neutralMob.setPersistentAngerEndTime(oldPersistentAngerEndTime);
+                }
+                return true;
+            }
+
+        }  else if (type == MemoryType.WORLD_BORDER_UPDATE) {
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
             String id = (String) content[1];
-            Vec3d pos = (Vec3d) content[2];
+            Vec3 pos = (Vec3) content[2];
 
 
-            if (region.dimension.equals(dimension.getValue().toString()) && region.containsIgnoreY(pos)) {
+            if (region.dimension.equals(dimension.identifier().toString()) && region.containsIgnoreY(pos)) {
 
-                ServerWorld world = server.getWorld(dimension);
+                ServerLevel world = server.getLevel(dimension);
                 WorldBorder worldBorder = world.getWorldBorder();
 
                 if (id.equals("init")) {
@@ -749,13 +758,13 @@ public class MemoryBundle {
 
                     world.getWorldBorder().setCenter(pos.x, pos.z);
                     if (sizeLerpTime > 0) {
-                        worldBorder.interpolateSize(sizeLerpTarget, size, sizeLerpTime, world.getTimeOfDay());
+                        worldBorder.lerpSizeBetween(sizeLerpTarget, size, sizeLerpTime, world.getGameTime());
 
                     } else {
                         worldBorder.setSize(size);
                     }
 
-                    worldBorder.setMaxRadius(maxRadius);
+                    worldBorder.setAbsoluteMaxSize(maxRadius);
                     worldBorder.setWarningBlocks(warningBlocks);
                     worldBorder.setWarningTime(warningTime);
 
@@ -767,7 +776,7 @@ public class MemoryBundle {
                     double size = (double) content[5];
 
                     if (sizeLerpTime > 0) {
-                        worldBorder.interpolateSize(sizeLerpTarget, size, sizeLerpTime, world.getTimeOfDay());
+                        worldBorder.lerpSizeBetween(sizeLerpTarget, size, sizeLerpTime, world.getGameTime());
 
                     } else {
                         worldBorder.setSize(size);
@@ -798,15 +807,15 @@ public class MemoryBundle {
         } else if (type == MemoryType.ENTITY_MOUNT) {
 
             UUID entityUUID = (UUID) content[0];
-            RegistryKey<World> dimension = (RegistryKey<World>) content[1];
-            Vec3d position = (Vec3d) content[2];
-            Entity entity = server.getWorld(dimension).getEntity(entityUUID);
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[1];
+            Vec3 position = (Vec3) content[2];
+            Entity entity = server.getLevel(dimension).getEntity(entityUUID);
 
             UUID mountEntityUUID = (UUID) content[3];
-            Vec3d mountPosition = (Vec3d) content[4];
-            Entity mountEntity = server.getWorld(dimension).getEntity(mountEntityUUID);
+            Vec3 mountPosition = (Vec3) content[4];
+            Entity mountEntity = server.getLevel(dimension).getEntity(mountEntityUUID);
 
-            if (entity != null && region.contains(position) && region.contains(mountPosition) && mountEntity != null && region.contains(entity.getEntityPos()) && region.contains(mountEntity.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity) && !TemporalDisjunctionUnit.isEntityImmune(mountEntity)) {
+            if (entity != null && region.contains(position) && region.contains(mountPosition) && mountEntity != null && region.contains(entity.position()) && region.contains(mountEntity.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity) && !TemporalDisjunctionUnit.isEntityImmune(mountEntity)) {
 
                 mountEntity.stopRiding();
                 mountEntity.tick();
@@ -817,16 +826,16 @@ public class MemoryBundle {
             }
         } else if (type == MemoryType.ENTITY_DISMOUNT) {
             UUID entityUUID = (UUID) content[0];
-            RegistryKey<World> dimension = (RegistryKey<World>) content[1];
-            Vec3d position = (Vec3d) content[2];
-            Entity entity = server.getWorld(dimension).getEntity(entityUUID);
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[1];
+            Vec3 position = (Vec3) content[2];
+            Entity entity = server.getLevel(dimension).getEntity(entityUUID);
 
             UUID disMountEntityUUID = (UUID) content[3];
-            Vec3d disMountPosition = (Vec3d) content[4];
-            Entity disMountEntity = server.getWorld(dimension).getEntity(disMountEntityUUID);
+            Vec3 disMountPosition = (Vec3) content[4];
+            Entity disMountEntity = server.getLevel(dimension).getEntity(disMountEntityUUID);
 
 
-            if (entity != null && region.contains(position) && region.contains(disMountPosition) && disMountEntity != null && region.contains(entity.getEntityPos()) && region.contains(disMountEntity.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity) && !TemporalDisjunctionUnit.isEntityImmune(disMountEntity)) {
+            if (entity != null && region.contains(position) && region.contains(disMountPosition) && disMountEntity != null && region.contains(entity.position()) && region.contains(disMountEntity.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity) && !TemporalDisjunctionUnit.isEntityImmune(disMountEntity)) {
 
                 disMountEntity.startRiding(entity, true, false);
                 disMountEntity.tick();
@@ -839,69 +848,68 @@ public class MemoryBundle {
         } else if (type == MemoryType.ENTITY_EQUIP) {
 
             UUID entityUUID = (UUID) content[0];
-            RegistryKey<World> dimension = (RegistryKey<World>) content[1];
-            Vec3d position = (Vec3d) content[2];
-            Entity entity = server.getWorld(dimension).getEntity(entityUUID);
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[1];
+            Vec3 position = (Vec3) content[2];
+            Entity entity = server.getLevel(dimension).getEntity(entityUUID);
 
-            if (entity instanceof LivingEntity && region.contains(position) && region.contains(entity.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+            if (entity instanceof LivingEntity && region.contains(position) && region.contains(entity.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
 
-                ((LivingEntity) entity).equipStack((EquipmentSlot) content[3], (ItemStack) content[4]);
+                ((LivingEntity) entity).setItemSlot((EquipmentSlot) content[3], (ItemStack) content[4]);
                 entity.tick();
                 return true;
             }
         } else if (type == MemoryType.RECIPE_BOOK_UPDATE) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID uuid = (UUID) content[2];
 
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(uuid);
+            ServerPlayer player = server.getPlayerList().getPlayer(uuid);
 
-            if (player != null && region.contains(player.getEntityPos()) && region.contains(pos) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
+            if (player != null && region.contains(player.position()) && region.contains(pos) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
 
                 String type = (String) content[3];
 
-                Collection<RecipeEntry<?>> recipes = (Collection<RecipeEntry<?>>) content[4];
+                Collection<RecipeHolder<?>> recipes = (Collection<RecipeHolder<?>>) content[4];
 
 
                 if (type.equals("lock"))
-                    player.getRecipeBook().unlockRecipes(recipes, player);
+                    player.awardRecipes(recipes);
 
                 else if (type.equals("unlock"))
-                    player.getRecipeBook().lockRecipes(recipes, player)
-                            ;
+                    player.resetRecipes(recipes);
 
                 return true;
             }
         } else if (type == MemoryType.ADVANCEMENT_UPDATE) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID uuid = (UUID) content[2];
 
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(uuid);
+            ServerPlayer player = server.getPlayerList().getPlayer(uuid);
 
-            if (player != null && region.contains(player.getEntityPos()) && region.contains(pos) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
+            if (player != null && region.contains(player.position()) && region.contains(pos) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
 
                 String type = (String) content[3];
-                AdvancementEntry advancement = (AdvancementEntry) content[4];
+                AdvancementHolder advancement = (AdvancementHolder) content[4];
                 String criterionName = (String) content[5];
 
                 if (type.equals("revoke"))
-                    player.getAdvancementTracker().grantCriterion(advancement, criterionName);
+                    player.getAdvancements().award(advancement, criterionName);
 
                 else if (type.equals("grant"))
-                    player.getAdvancementTracker().revokeCriterion(advancement, criterionName);
+                    player.getAdvancements().revoke(advancement, criterionName);
                 return true;
 
             }
         } else if (type == MemoryType.PLAYER_JOIN) {
             UUID playerUUID = (UUID) content[0];
-            Vec3d joinPos = (Vec3d) content[1];
-            RegistryKey<World> dimension = (RegistryKey<World>) content[2];
+            Vec3 joinPos = (Vec3) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[2];
 
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUUID);
+            ServerPlayer player = server.getPlayerList().getPlayer(playerUUID);
 
-            if (player != null && region.contains(player.getEntityPos()) && region.contains(joinPos) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
-                player.networkHandler.disconnect(Text.translatable("rewind.temporaldisjunction.connection"));
+            if (player != null && region.contains(player.position()) && region.contains(joinPos) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
+                player.connection.disconnect(Component.translatable("rewind.temporaldisjunction.connection"));
                 return true;
             }
         } else if (type == MemoryType.BLOCK_UPDATE) {
@@ -910,123 +918,152 @@ public class MemoryBundle {
             BlockState oldState = (BlockState) content[1];
 
 
-            RegistryKey<World> dimension = (RegistryKey<World>) content[2];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[2];
 
-            if (region.contains(new Vec3d(pos.getX(), pos.getY(), pos.getZ())) && region.dimension.equals(dimension.getValue().toString())) {
-                server.getWorld(dimension).setBlockState(pos, oldState);
+            if (region.contains(new Vec3(pos.getX(), pos.getY(), pos.getZ())) && region.dimension.equals(dimension.identifier().toString())) {
+                ServerLevel level = server.getLevel(dimension);
+                if (level == null) {
+                    return false;
+                }
+                BlockState currentState = level.getBlockState(pos);
+                if (!currentState.equals(oldState)) {
+                    level.setBlock(pos, oldState, 18);
+                    region.markRewoundBlockChanged(pos);
+                }
                 return true;
             }
 
 
         } else if (type == MemoryType.ENTITY_ATTRIBUTE_UPDATE) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID uuid = (UUID) content[2];
-            RegistryEntry<EntityAttribute> entityAttribute = (RegistryEntry<EntityAttribute>) content[3];
+            Holder<Attribute> entityAttribute = (Holder<Attribute>) content[3];
 
             String type = (String) content[4];
 
-            Entity entity = server.getWorld(dimension).getEntity(uuid);
+            Entity entity = server.getLevel(dimension).getEntity(uuid);
 
 
-            if (region.contains(pos) && entity instanceof LivingEntity && region.contains(entity.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+            if (region.contains(pos) && entity instanceof LivingEntity && region.contains(entity.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
 
                 LivingEntity living = (LivingEntity) entity;
+                var attributeInstance = living.getAttribute(entityAttribute);
+                if (attributeInstance == null) {
+                    return true;
+                }
                 if (type.equals("add")) {
-                    EntityAttributeModifier modifier = (EntityAttributeModifier) content[5];
-                    living.getAttributeInstance(entityAttribute).removeModifier(modifier);
+                    AttributeModifier modifier = (AttributeModifier) content[5];
+                    attributeInstance.removeModifier(modifier.id());
 
                 } else if (type.equals("removePersistent")) {
-                    EntityAttributeModifier modifier = (EntityAttributeModifier) content[5];
-                    if (!living.getAttributeInstance(entityAttribute).hasModifier(modifier.id()))
-                        living.getAttributeInstance(entityAttribute).addPersistentModifier(modifier);
+                    AttributeModifier modifier = (AttributeModifier) content[5];
+                    attributeInstance.removeModifier(modifier.id());
+                    attributeInstance.addPermanentModifier(modifier);
 
                 } else if (type.equals("removeTemporary")) {
 
-                    EntityAttributeModifier modifier = (EntityAttributeModifier) content[5];
-                    if (!living.getAttributeInstance(entityAttribute).hasModifier(modifier.id()))
-                        living.getAttributeInstance(entityAttribute).addTemporaryModifier(modifier);
+                    AttributeModifier modifier = (AttributeModifier) content[5];
+                    attributeInstance.removeModifier(modifier.id());
+                    attributeInstance.addTransientModifier(modifier);
 
 
                 } else if (type.equals("setbasevalue")) {
                     double oldBaseValue = (double) content[5];
-                    living.getAttributeInstance(entityAttribute).setBaseValue(oldBaseValue);
+                    attributeInstance.setBaseValue(oldBaseValue);
                 }
                 return true;
             }
 
 
         } else if (type == MemoryType.STATUS_EFFECT_UPDATE) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
             UUID uuid = (UUID) content[1];
-            Vec3d pos = (Vec3d) content[2];
-            Entity entity = server.getWorld(dimension).getEntity(uuid);
+            Vec3 pos = (Vec3) content[2];
+            Entity entity = server.getLevel(dimension).getEntity(uuid);
 
-            if (entity instanceof LivingEntity && region.contains(pos) && region.contains(entity.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+            if (entity instanceof LivingEntity && region.contains(pos) && region.contains(entity.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
                 String action = (String) content[3];
-                StatusEffectInstance instance = (StatusEffectInstance) content[4];
+                MobEffectInstance instance = (MobEffectInstance) content[4];
 
                 if (action.equals("apply")) {
 
-                    ((LivingEntity) entity).removeStatusEffect(instance.getEffectType());
+                    ((LivingEntity) entity).removeEffect(instance.getEffect());
 
 
                 } else if (action.equals("remove")) {
 
                     if (instance.getDuration() == 0)
-                        ((IStatusEffectInstance) instance).setDuration(1);
+                        ((StatusEffectInstanceAccessor) instance).setDuration(1);
 
-                    ((LivingEntity) entity).addStatusEffect(instance);
+                    ((LivingEntity) entity).addEffect(instance);
 
 
                 } else if (action.equals("upgrade")) {
-                    ((LivingEntity) entity).removeStatusEffect(instance.getEffectType());
-                    ((LivingEntity) entity).addStatusEffect(instance);
+                    ((LivingEntity) entity).removeEffect(instance.getEffect());
+                    ((LivingEntity) entity).addEffect(instance);
                 }
 
                 return true;
             }
         } else if (type == MemoryType.TITLE_UPDATE) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID uuid = (UUID) content[2];
             String type = (String) content[3];
 
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(uuid);
+            ServerPlayer player = server.getPlayerList().getPlayer(uuid);
 
-            if (region.contains(pos) && player != null && region.contains(player.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
+            if (region.contains(pos) && player != null && region.contains(player.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
 
                 if (type.equals("titlefade")) {
                     int fadeInTicks = (int) content[4];
                     int fadeOutTicks = (int) content[5];
                     int remainTicks = (int) content[6];
-                    TitleFadeS2CPacket packet = new TitleFadeS2CPacket(fadeOutTicks, remainTicks, fadeInTicks);
-                    player.networkHandler.sendPacket(packet);
+                    ClientboundSetTitlesAnimationPacket packet = new ClientboundSetTitlesAnimationPacket(fadeInTicks, remainTicks, fadeOutTicks);
+                    player.connection.send(packet);
                 } else if (type.equals("clearoverlay")) {
 
-                    Text lastOverlayMessage = (Text) content[4];
+                    Component lastOverlayMessage = (Component) content[4];
 
-                    if (lastOverlayMessage != null) {
-                        OverlayMessageS2CPacket packet = new OverlayMessageS2CPacket(lastOverlayMessage);
-                        player.networkHandler.sendPacket(packet);
-                    }
+                    ClientboundSetActionBarTextPacket packet = new ClientboundSetActionBarTextPacket(
+                            lastOverlayMessage != null ? lastOverlayMessage : Component.empty()
+                    );
+                    player.connection.send(packet);
                 } else if (type.equals("cleartitle")) {
-                    Text lastTitle = (Text) content[4];
-                    Text lastSubtitle = (Text) content[5];
+                    Component lastTitle = (Component) content[4];
+                    Component lastSubtitle = (Component) content[5];
+                    int fadeInTicks = content.length > 6 ? (int) content[6] : -1;
+                    int remainTicks = content.length > 7 ? (int) content[7] : -1;
+                    int fadeOutTicks = content.length > 8 ? (int) content[8] : -1;
+
+                    if (fadeInTicks >= 0 && remainTicks >= 0 && fadeOutTicks >= 0) {
+                        ClientboundSetTitlesAnimationPacket animationPacket = new ClientboundSetTitlesAnimationPacket(
+                                fadeInTicks,
+                                remainTicks,
+                                fadeOutTicks
+                        );
+                        player.connection.send(animationPacket);
+                    }
+
+                    if (lastTitle == null && lastSubtitle == null) {
+                        player.connection.send(new ClientboundClearTitlesPacket(false));
+                        return true;
+                    }
 
                     if (lastTitle != null) {
-                        TitleS2CPacket packet1 = new TitleS2CPacket(lastTitle);
-                        player.networkHandler.sendPacket(packet1);
+                        ClientboundSetTitleTextPacket packet1 = new ClientboundSetTitleTextPacket(lastTitle);
+                        player.connection.send(packet1);
                     }
                     if (lastSubtitle != null) {
-                        SubtitleS2CPacket packet2 = new SubtitleS2CPacket(lastSubtitle);
-                        player.networkHandler.sendPacket(packet2);
+                        ClientboundSetSubtitleTextPacket packet2 = new ClientboundSetSubtitleTextPacket(lastSubtitle);
+                        player.connection.send(packet2);
                     }
 
-//                     player.networkHandler.sendPacket(packet);
+//                     player.connection.send(packet);
 
 
-//                     player.networkHandler.sendPacket(new TitleFadeS2CPacket(fadeInTicks,remainTicks,fadeOutTicks));
+//                     player.connection.send(new ClientboundSetTitlesAnimationPacket(fadeInTicks,remainTicks,fadeOutTicks));
 
                     //TemporalDisjunctionMod.LOGGER.info("title & subtitle sent");
                 }
@@ -1034,216 +1071,159 @@ public class MemoryBundle {
             }
         } else if (type == MemoryType.HAND_SWING) {
             UUID entityUUID = (UUID) content[0];
-            RegistryKey<World> dimension = (RegistryKey<World>) content[1];
-            Vec3d position = (Vec3d) content[2];
-            Entity entity = server.getWorld(dimension).getEntity(entityUUID);
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[1];
+            Vec3 position = (Vec3) content[2];
+            Entity entity = server.getLevel(dimension).getEntity(entityUUID);
 
-            if (entity instanceof LivingEntity && region.contains(position) && region.contains(entity.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
-                Hand hand = (Hand) content[3];
+            if (entity instanceof LivingEntity && region.contains(position) && region.contains(entity.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(entity)) {
+                InteractionHand hand = (InteractionHand) content[3];
                 boolean bl = (boolean) content[4];
 
 
-                ((LivingEntity) entity).swingHand(hand, bl);
+                ((LivingEntity) entity).swing(hand, bl);
 
                 if (entity.getType() == EntityType.PLAYER) {
 
-                    PacketByteBuf packet = PacketByteBufs.create();
+                    FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
 
-                    packet.writeEnumConstant(hand);
+                    packet.writeEnum(hand);
                     packet.writeBoolean(bl);
 
-                    ServerPlayNetworking.send((ServerPlayerEntity) entity, new PlayerHandSwingS2CPacket(packet));
+                    ServerPlayNetworking.send((ServerPlayer) entity, new PlayerHandSwingS2CPacket(packet));
 
                 } else if (entity.getType() == EntityType.IRON_GOLEM) {
 
-                    server.getWorld(dimension).sendEntityStatus(entity, (byte) 4);
+                    server.getLevel(dimension).broadcastEntityEvent(entity, (byte) 4);
 
                 }
 
                 return true;
             }
         } else if (type == MemoryType.SET_WORLD_SPAWN) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
             BlockPos spawnPos = (BlockPos) content[1];
-            GlobalPos oldGlobalPos = (GlobalPos) content[2];
-            float oldPitch = (float) content[3];
-            float oldYaw = (float) content[4];
+            LevelData.RespawnData oldRespawnData = (LevelData.RespawnData) content[2];
 
-            if (region.contains(new Vec3d(spawnPos.getX(), spawnPos.getY(), spawnPos.getZ())) && region.dimension.equals(dimension.getValue().toString())) {
-                server.getWorld(dimension).setSpawnPoint(new WorldProperties.SpawnPoint(oldGlobalPos, oldYaw, oldPitch));
-                return true;
-            }
-
-        } else if (type == MemoryType.PARTICLES) {
-
-
-            try {
-                Vec3d pos = (Vec3d) content[0];
-                PacketByteBuf buf = (PacketByteBuf) content[1];
-
-                RegistryKey<World> dimension = (RegistryKey<World>) content[2];
-
-                if (region.contains(pos) && region.dimension.equals(dimension.getValue().toString())) {
-//                int id = (int) content[2];
-
-
-                    for (ServerPlayerEntity player : server.getWorld(dimension).getPlayers()) {
-
-                        ServerPlayNetworking.send(player, new ParticleS2CPacket(buf));
-
-                    }
-                    return true;
-
-                }
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        } else if (type == MemoryType.SOUND) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
-
-            if (region.contains(pos) && region.dimension.equals(dimension.getValue().toString())) {
-
-                String soundClass = (String) content[2];
-                Identifier id = (Identifier) content[3];
-                String soundCategory = (String) content[4];
-                float volume = (float) content[5];
-                float pitch = (float) content[6];
-                boolean repeat = (boolean) content[7];
-                int repeatDelay = (int) content[8];
-                String attenuationType = (String) content[9];
-                boolean looping = (boolean) content[10];
-
-
-                PacketByteBuf packet = PacketByteBufs.create();
-
-
-                packet.writeDouble(pos.x);
-                packet.writeDouble(pos.y);
-                packet.writeDouble(pos.z);
-                packet.writeString(soundClass);
-                packet.writeIdentifier(id);
-
-                packet.writeString(soundCategory);
-                packet.writeFloat(volume);
-                packet.writeFloat(pitch);
-                packet.writeBoolean(repeat);
-                packet.writeInt(repeatDelay);
-                packet.writeString(attenuationType);
-                packet.writeBoolean(looping);
-                packet.writeLong((long) content[11]);
-
-
-                for (ServerPlayerEntity player : server.getWorld(dimension).getPlayers()) {
-                    ServerPlayNetworking.send(player, new SoundS2CPacket(packet));
-                }
-
+            if (region.contains(new Vec3(spawnPos.getX(), spawnPos.getY(), spawnPos.getZ())) && region.dimension.equals(dimension.identifier().toString())) {
+                server.getLevel(dimension).setRespawnData(oldRespawnData);
                 return true;
             }
 
         } else if (type == MemoryType.HUNGER_UPDATE) {
             UUID playerUUID = (UUID) content[0];
-            Vec3d pos = (Vec3d) content[1];
-            RegistryKey<World> dimension = (RegistryKey<World>) content[2];
+            Vec3 pos = (Vec3) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[2];
             int prevFoodLevel = (int) content[3];
             float prevSaturationLevel = (float) content[4];
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUUID);
+            ServerPlayer player = server.getPlayerList().getPlayer(playerUUID);
 
-            if (player != null && region.contains(pos) && region.contains(player.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
-                player.getHungerManager().setFoodLevel(prevFoodLevel);
-                player.getHungerManager().setSaturationLevel(prevSaturationLevel);
-                player.playerTick();
+            if (player != null && region.contains(pos) && region.contains(player.position()) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
+                player.getFoodData().setFoodLevel(prevFoodLevel);
+                player.getFoodData().setSaturation(prevSaturationLevel);
+                player.doTick();
                 return true;
             }
 
 
         } else if (type == MemoryType.SET_PLAYER_SPAWN) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
             UUID playerUUID = (UUID) content[1];
-            ServerPlayerEntity.Respawn oldRespawn = (ServerPlayerEntity.Respawn) content[2];
-            boolean sendMessage = (boolean) content[3];
+            ServerPlayer.RespawnConfig newRespawn = null;
+            ServerPlayer.RespawnConfig oldRespawn;
+            boolean sendMessage;
+            if (content.length > 4) {
+                newRespawn = (ServerPlayer.RespawnConfig) content[2];
+                oldRespawn = (ServerPlayer.RespawnConfig) content[3];
+                sendMessage = (boolean) content[4];
+            } else {
+                oldRespawn = (ServerPlayer.RespawnConfig) content[2];
+                sendMessage = (boolean) content[3];
+            }
 
 
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUUID);
+            ServerPlayer player = server.getPlayerList().getPlayer(playerUUID);
+            Vec3 eventPos = newRespawn == null
+                    ? player != null ? player.position() : Vec3.ZERO
+                    : Vec3.atLowerCornerOf(newRespawn.respawnData().pos());
 
-            if (player != null && region.contains(player.getEntityPos()) && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
-                player.setSpawnPoint(oldRespawn, sendMessage);
+            if (player != null && region.contains(eventPos) && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
+                player.setRespawnPosition(oldRespawn, sendMessage);
                 return true;
             }
 
 
         } else if (type == MemoryType.PLAYER_DIMENSION_UPDATE) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d moveWorldPos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 moveWorldPos = (Vec3) content[1];
             UUID playerUUID = (UUID) content[2];
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUUID);
+            ServerPlayer player = server.getPlayerList().getPlayer(playerUUID);
 
-            if (region.contains(moveWorldPos) && player != null && region.dimension.equals(dimension.getValue().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
+            if (region.contains(moveWorldPos) && player != null && region.dimension.equals(dimension.identifier().toString()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
 
-                player.teleport(server.getWorld(dimension), player.getX(), player.getY(), player.getZ(), Set.of(), player.getYaw(), player.getPitch(), false);
+                player.teleportTo(server.getLevel(dimension), player.getX(), player.getY(), player.getZ(), Set.of(), player.getYRot(), player.getXRot(), false);
                 return true;
             }
 
         } else if (type == MemoryType.EXP_UPDATE) {
 
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID playerUUID = (UUID) content[2];
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUUID);
+            ServerPlayer player = server.getPlayerList().getPlayer(playerUUID);
 
             int totalExperiencePoints = (int) content[3];
             int level = (int) content[4];
-            if (region.contains(pos) && region.dimension.equals(dimension.getValue().toString()) && player != null && region.contains(player.getEntityPos()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
-                player.setExperienceLevel(level);
+            if (region.contains(pos) && region.dimension.equals(dimension.identifier().toString()) && player != null && region.contains(player.position()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
+                player.setExperienceLevels(level);
                 player.setExperiencePoints(totalExperiencePoints);
                 return true;
             }
 
         } else if (type == MemoryType.OPEN_SCREEN) {
 
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID playerUUID = (UUID) content[2];
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUUID);
+            ServerPlayer player = server.getPlayerList().getPlayer(playerUUID);
 
-            if (region.contains(pos) && region.dimension.equals(dimension.getValue().toString()) && player != null && region.contains(player.getEntityPos()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
-                player.closeHandledScreen();
-                ServerPlayNetworking.send(player, new PlayerCloseScreenS2CPacket(PacketByteBufs.create()));
+            if (region.contains(pos) && region.dimension.equals(dimension.identifier().toString()) && player != null && region.contains(player.position()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
+                player.closeContainer();
+                ServerPlayNetworking.send(player, new PlayerCloseScreenS2CPacket(new FriendlyByteBuf(Unpooled.buffer())));
                 return true;
             }
         } else if (type == MemoryType.BLOCK_ENTITY_INVENTORY_UPDATE) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
             BlockPos pos = (BlockPos) content[1];
             int slot = (int) content[2];
             ItemStack prevStack = (ItemStack) content[3];
 
-            BlockEntity blockEntity = server.getWorld(dimension).getBlockEntity(pos);
+            BlockEntity blockEntity = server.getLevel(dimension).getBlockEntity(pos);
 
-            if (region.contains(new Vec3d(pos.getX(), pos.getY(), pos.getZ())) && region.dimension.equals(dimension.getValue().toString()) && blockEntity instanceof Inventory) {
-                ((Inventory) blockEntity).setStack(slot, prevStack);
-                ((Inventory) blockEntity).markDirty();
+            if (region.contains(new Vec3(pos.getX(), pos.getY(), pos.getZ())) && region.dimension.equals(dimension.identifier().toString()) && blockEntity instanceof Container) {
+                ((Container) blockEntity).setItem(slot, prevStack);
+                ((Container) blockEntity).setChanged();
                 return true;
             }
 
 
         }
 //        else if (type == MemoryType.SCREEN_PROPERTY_UPDATE) {
-//            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-//            Vec3d pos = (Vec3d) content[1];
+//            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+//            Vec3 pos = (Vec3) content[1];
 //            UUID playerUUID = (UUID) content[2];
-//            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUUID);
+//            ServerPlayer player = server.getPlayerList().getPlayer(playerUUID);
 //            int id = (int) content[3];
 //            int value = (int) content[4];
-//            String screenHandlerClass = (String) content[5];
+//            String screenInteractionHandlerClass = (String) content[5];
 //
 //
-//            if (region.contains(pos) && region.dimension.equals(dimension.getValue().toString()) && player != null && region.contains(player.getPos())) {
+//            if (region.contains(pos) && region.dimension.equals(dimension.identifier().toString()) && player != null && region.contains(player.getPos())) {
 //
 //
-//                if (screenHandlerClass.equals(player.currentScreenHandler.getClass().getName())) {
+//                if (screenInteractionHandlerClass.equals(player.containerMenu.getClass().getName())) {
 //
-//                    player.currentScreenHandler.setProperty(id, value);
-//                    player.currentScreenHandler.syncState();
+//                    player.containerMenu.setProperty(id, value);
+//                    player.containerMenu.syncState();
 //
 //                }
 //            }
@@ -1251,70 +1231,66 @@ public class MemoryBundle {
 //        }
 
         else if (type == MemoryType.ENTITY_INVENTORY_UPDATE) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID entityUUID = (UUID) content[2];
             int slot = (int) content[3];
             ItemStack prevStack = (ItemStack) content[4];
-            Entity entity = server.getWorld(dimension).getEntity(entityUUID);
-            if (entity != null && region.contains(pos) && region.contains(entity.getEntityPos()) && !TemporalDisjunctionUnit.isEntityImmune(entity) && region.dimension.equals(dimension.getValue().toString())) {
-                if (entity instanceof Inventory) {
-                    ((Inventory) entity).setStack(slot, prevStack);
-                    ((Inventory) entity).markDirty();
-                } else if (entity instanceof AbstractHorseEntity) {
-                    Inventory inventory = ((AbstractHorseEntity) entity).items;
-                    inventory.setStack(slot, prevStack);
-                    inventory.markDirty();
-                } else if (entity instanceof InventoryOwner) {
-                    Inventory inventory = ((InventoryOwner) entity).getInventory();
-                    inventory.setStack(slot, prevStack);
-                    inventory.markDirty();
+            Entity entity = server.getLevel(dimension).getEntity(entityUUID);
+            if (entity != null && region.contains(pos) && region.contains(entity.position()) && !TemporalDisjunctionUnit.isEntityImmune(entity) && region.dimension.equals(dimension.identifier().toString())) {
+                if (entity instanceof Container) {
+                    ((Container) entity).setItem(slot, prevStack.copy());
+                    ((Container) entity).setChanged();
+                } else if (entity instanceof AbstractHorse) {
+                    Container inventory = ((IHorseBaseEntity) entity).getInventory();
+                    inventory.setItem(slot, prevStack.copy());
+                    inventory.setChanged();
                 }
                 return true;
             }
 
         } else if (type == MemoryType.ENDER_CHEST_INVENTORY_UPDATE) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID playerUUID = (UUID) content[2];
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUUID);
+            ServerPlayer player = server.getPlayerList().getPlayer(playerUUID);
             int slot = (int) content[3];
             ItemStack prevStack = (ItemStack) content[4];
 
-            if (region.contains(pos) && region.dimension.equals(dimension.getValue().toString()) && player != null
-                    && region.contains(player.getEntityPos()) && !TemporalDisjunctionUnit.isPlayerImmune(player)) {
-                player.getEnderChestInventory().setStack(slot, prevStack);
-                player.currentScreenHandler.syncState();
+            if (region.contains(pos) && region.dimension.equals(dimension.identifier().toString()) && player != null
+                    && region.contains(player.position()) && !TemporalDisjunctionUnit.isPlayerImmune(player)) {
+                player.getEnderChestInventory().setItem(slot, prevStack);
+                player.containerMenu.broadcastChanges();
                 return true;
             }
 
         } else if (type == MemoryType.PLAYER_INVENTORY_UPDATE) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID playerUUID = (UUID) content[2];
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUUID);
+            ServerPlayer player = server.getPlayerList().getPlayer(playerUUID);
             Inventory inventory = (Inventory) content[3];
             int slot = (int) content[4];
             ItemStack prevStack = (ItemStack) content[5];
 
-            if (region.contains(pos) && region.dimension.equals(dimension.getValue().toString()) && player != null
-                    && region.contains(player.getEntityPos()) && !TemporalDisjunctionUnit.isPlayerImmune(player)) {
+            if (region.contains(pos) && region.dimension.equals(dimension.identifier().toString()) && player != null
+                    && region.contains(player.position()) && !TemporalDisjunctionUnit.isPlayerImmune(player)) {
 
-                if (inventory instanceof PlayerInventory && inventory.hashCode() != player.getInventory().hashCode()) {
+                if (inventory.hashCode() != player.getInventory().hashCode()) {
                     inventory = player.getInventory();
                 }
 
-                inventory.setStack(slot, prevStack);
+                inventory.setItem(slot, prevStack);
 
-//                player.sendMessage(Text.literal("set inventory slot: " + slot + ", stack:" + prevStack.getItem().getName().getString() +
+//                player.sendMessage(Component.literal("set inventory slot: " + slot + ", stack:" + prevStack.getItem().getName().getString() +
 //                        "inv = " + inventory.getClass().getName()));
 
-                inventory.markDirty();
+                inventory.setChanged();
 
-                player.currentScreenHandler.syncState();
+                player.containerMenu.broadcastChanges();
 
-//                if(lastScreenHandler.getClass().getName().equals(player.currentScreenHandler.getClass().getName()))
-//                ((IServerPlayerEntity)player).getScreenHandlerSyncHandler().updateSlot(player.currentScreenHandler,slot,prevStack); //issue here?
+//                if(lastScreenInteractionHandler.getClass().getName().equals(player.containerMenu.getClass().getName()))
+//                ((IServerPlayer)player).getScreenInteractionHandlerSyncInteractionHandler().updateSlot(player.containerMenu,slot,prevStack); //issue here?
 
                 //update items player
 //                player.getInventory().updateItems();
@@ -1323,66 +1299,70 @@ public class MemoryBundle {
             }
 
         } else if (type == MemoryType.CLOSE_SCREEN) {
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID playerUUID = (UUID) content[2];
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUUID);
+            ServerPlayer player = server.getPlayerList().getPlayer(playerUUID);
             String type = (String) content[3];
 
 
-            if (region.contains(pos) && region.dimension.equals(dimension.getValue().toString()) && player != null && region.contains(player.getEntityPos()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
+            if (region.contains(pos) && region.dimension.equals(dimension.identifier().toString()) && player != null && region.contains(player.position()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
 
 
                 if (type.equals("handled")) {
 
                     BlockPos blockPos = (BlockPos) content[4];
-                    BlockEntity blockEntity = player.getEntityWorld().getBlockEntity(blockPos);
-                    if (blockEntity instanceof NamedScreenHandlerFactory) {
-                        player.openHandledScreen((NamedScreenHandlerFactory) blockEntity);
+                    BlockEntity blockEntity = player.level().getBlockEntity(blockPos);
+                    if (blockEntity instanceof MenuProvider) {
+                        player.openMenu((MenuProvider) blockEntity);
                     }
 
 
                 } else if (type.equals("entity")) {
 
-                    Entity entity = server.getWorld(dimension).getEntity((UUID) content[4]);
+                    Entity entity = server.getLevel(dimension).getEntity((UUID) content[4]);
 
-                    if (entity instanceof NamedScreenHandlerFactory) {
-                        player.openHandledScreen((NamedScreenHandlerFactory) entity);
+                    if (entity instanceof MenuProvider) {
+                        player.openMenu((MenuProvider) entity);
                     }
 
                 } else if (type.equals("sign")) {
 
-                    BlockEntity blockEntity = server.getWorld(dimension).getBlockEntity((BlockPos) content[4]);
+                    BlockEntity blockEntity = server.getLevel(dimension).getBlockEntity((BlockPos) content[4]);
 
                     if (blockEntity instanceof SignBlockEntity) {
-                        player.openEditSignScreen((SignBlockEntity) blockEntity, true);
+                        player.openTextEdit((SignBlockEntity) blockEntity, true);
                     }
 
                 } else if (type.equals("horse")) {
                     UUID horseUUID = (UUID) content[4];
-                    Entity horse = server.getWorld(dimension).getEntity(horseUUID);
-                    if (horse instanceof AbstractHorseEntity) {
-                        player.openHorseInventory((AbstractHorseEntity) horse, ((IHorseBaseEntity) horse).getItems());
+                    Entity horse = server.getLevel(dimension).getEntity(horseUUID);
+                    if (horse instanceof AbstractHorse) {
+                        player.openHorseInventory((AbstractHorse) horse, ((IHorseBaseEntity) horse).getInventory());
                     }
 
                 } else if (type.equals("villager")) {
                     UUID villagerUUID = (UUID) content[4];
-                    Entity villager = server.getWorld(dimension).getEntity(villagerUUID);
-                    if (villager instanceof VillagerEntity) {
-                        ((IVillagerEntity) villager).invokeBeginTradeWith(player);
+                    Entity villager = server.getLevel(dimension).getEntity(villagerUUID);
+                    if (villager instanceof Villager) {
+                        IVillagerEntity villagerAccessor = (IVillagerEntity) villager;
+                        villagerAccessor.invokeResetSpecialPrices();
+                        villagerAccessor.invokeUpdateSpecialPrices(player);
+                        villagerAccessor.invokeBeginTradeWith(player);
+                        ((Villager) villager).openTradingScreen(player, villager.getDisplayName(), ((Villager) villager).getVillagerData().level());
                     }
                 } else if (type.equals("enderchest")) {
 
-                    player.openHandledScreen(new SimpleNamedScreenHandlerFactory((syncId, inventory, playerx) -> GenericContainerScreenHandler.createGeneric9x3(syncId, inventory, player.getEnderChestInventory()), IEnderChestBlock.getCONTAINER_NAME()));
+                    player.openMenu(new SimpleMenuProvider((containerId, inventory, playerx) -> ChestMenu.threeRows(containerId, inventory, player.getEnderChestInventory()), IEnderChestBlock.getCONTAINER_NAME()));
 
                 } else if (type.equals("client")) {
 
                     String screen = (String) content[4];
 
-                    PacketByteBuf packet = PacketByteBufs.create();
-                    packet.writeString(screen);
+                    FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+                    packet.writeUtf(screen);
                     if (screen.equals("minecartcommandblock_screen")) {
-                        packet.writeUuid((UUID) content[5]);
+                        packet.writeUUID((UUID) content[5]);
                     } else if (screen.equals("structureblock_screen")) {
                         packet.writeBlockPos((BlockPos) content[5]);
                     }
@@ -1394,40 +1374,44 @@ public class MemoryBundle {
 
         } else if (type == MemoryType.BLOCK_ENTITY_UPDATE) {
 
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
             BlockPos pos = (BlockPos) content[1];
 
-            Vec3d vector = new Vec3d(pos.getX(), pos.getY(), pos.getZ());
+            Vec3 vector = new Vec3(pos.getX(), pos.getY(), pos.getZ());
 
 
-            if (region.contains(vector) && region.dimension.equals(dimension.getValue().toString())) {
+            if (region.contains(vector) && region.dimension.equals(dimension.identifier().toString())) {
 
 
-                BlockEntity blockEntity = server.getWorld(dimension).getBlockEntity(pos);
+                ServerLevel level = server.getLevel(dimension);
+                if (level == null) {
+                    return false;
+                }
+
+                BlockEntity blockEntity = level.getBlockEntity(pos);
 
                 if (blockEntity != null) {
-                    NbtCompound nbt = (NbtCompound) content[2];
-                    ErrorReporter.Logging logging = new ErrorReporter.Logging(blockEntity.getReporterContext(), LogUtils.getLogger());
-                    blockEntity.read(NbtReadView.create(logging, blockEntity.getWorld().getRegistryManager(), nbt));
-                    blockEntity.markDirty();
-                    blockEntity.getWorld().updateListeners(blockEntity.getPos(), blockEntity.getCachedState(), blockEntity.getCachedState(), 3);
+                    CompoundTag nbt = (CompoundTag) content[2];
+                    blockEntity.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), nbt));
+                    blockEntity.setChanged();
+                    level.sendBlockUpdated(blockEntity.getBlockPos(), blockEntity.getBlockState(), blockEntity.getBlockState(), 3);
                 }
                 return true;
 
             }
         } else if (type == MemoryType.CREATIVE_INVENTORY_SELECT_TAB) {
 
-            RegistryKey<World> dimension = (RegistryKey<World>) content[0];
-            Vec3d pos = (Vec3d) content[1];
+            ResourceKey<Level> dimension = (ResourceKey<Level>) content[0];
+            Vec3 pos = (Vec3) content[1];
             UUID playerUUID = (UUID) content[2];
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUUID);
+            ServerPlayer player = server.getPlayerList().getPlayer(playerUUID);
 
-            NbtCompound tab = (NbtCompound) content[3];
+            CompoundTag tab = (CompoundTag) content[3];
 
 
-            if (region.contains(pos) && region.dimension.equals(dimension.getValue().toString()) && player != null && region.contains(player.getEntityPos()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
+            if (region.contains(pos) && region.dimension.equals(dimension.identifier().toString()) && player != null && region.contains(player.position()) && !TemporalDisjunctionUnit.isEntityImmune(player)) {
 
-                PacketByteBuf packet = PacketByteBufs.create();
+                FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
 
                 packet.writeNbt(tab);
 
@@ -1439,5 +1423,61 @@ public class MemoryBundle {
         }
 
         return false;
+    }
+
+
+
+    private void refreshVillagerMerchantViews(MinecraftServer server, Villager villager, MerchantOffers offers) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (!(player.containerMenu instanceof MerchantMenu merchantMenu)) {
+                continue;
+            }
+
+            if (((IMerchantScreenHandler) merchantMenu).getMerchant() != villager) {
+                continue;
+            }
+
+            player.connection.send(new ClientboundMerchantOffersPacket(
+                    player.containerMenu.containerId,
+                    offers,
+                    villager.getVillagerData().level(),
+                    villager.getVillagerXp(),
+                    true,
+                    true
+            ));
+        }
+    }
+
+
+
+    private void recomputeVillagerSpecialPricesForOpenMenus(MinecraftServer server, Villager villager) {
+        IVillagerEntity villagerAccessor = (IVillagerEntity) villager;
+        villagerAccessor.invokeResetSpecialPrices();
+
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (!(player.containerMenu instanceof MerchantMenu merchantMenu)) {
+                continue;
+            }
+
+            if (((IMerchantScreenHandler) merchantMenu).getMerchant() != villager) {
+                continue;
+            }
+
+            villagerAccessor.invokeUpdateSpecialPrices(player);
+
+            player.connection.send(new ClientboundMerchantOffersPacket(
+                    player.containerMenu.containerId,
+                    villager.getOffers(),
+                    villager.getVillagerData().level(),
+                    villager.getVillagerXp(),
+                    true,
+                    true
+            ));
+        }
+    }
+
+    private LivingEntity getLivingEntity(ServerLevel level, UUID uuid) {
+        Entity entity = level.getEntity(uuid);
+        return entity instanceof LivingEntity livingEntity ? livingEntity : null;
     }
 }

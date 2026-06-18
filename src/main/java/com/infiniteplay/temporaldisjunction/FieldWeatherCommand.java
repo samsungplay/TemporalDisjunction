@@ -2,67 +2,71 @@ package com.infiniteplay.temporaldisjunction;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import com.infiniteplay.temporaldisjunction.DisjunctionField;
-import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnit;
-import net.minecraft.command.argument.MessageArgumentType;
-import net.minecraft.command.argument.TimeArgumentType;
-import net.minecraft.command.permission.Permission;
-import net.minecraft.command.permission.PermissionLevel;
-import net.minecraft.server.command.CommandManager;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.intprovider.IntProvider;
-
-import static net.minecraft.server.command.CommandManager.*;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.TimeArgument;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.valueproviders.IntProvider;
 
 public class FieldWeatherCommand {
     private static final int DEFAULT_DURATION = -1;
 
-    public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
-        Permission.Level permission = new Permission.Level(PermissionLevel.fromLevel(2));
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(
-                literal("fieldWeather").requires(source -> source.getPermissions().hasPermission(permission))
-                        .then(literal("clear")
-                                .then(argument("name", MessageArgumentType.message())
-                                        .executes(ctx -> executeClear(ctx.getSource(), -1, MessageArgumentType.getMessage(ctx, "name").getString()))
+                Commands.literal("fieldWeather").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.literal("clear")
+                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                        .executes(ctx -> executeClear(
+                                                ctx.getSource(),
+                                                DEFAULT_DURATION,
+                                                StringArgumentType.getString(ctx, "name")
+                                        ))
                                 )
-                                .then(argument("duration", TimeArgumentType.time(1))
-                                        .then(argument("name", MessageArgumentType.message())
+                                .then(Commands.argument("duration", TimeArgument.time(1))
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> executeClear(
                                                         ctx.getSource(),
                                                         IntegerArgumentType.getInteger(ctx, "duration"),
-                                                        MessageArgumentType.getMessage(ctx, "name").getString()
+                                                        StringArgumentType.getString(ctx, "name")
                                                 ))
                                         )
                                 )
                         )
-                        .then(literal("rain")
-                                .then(argument("name", MessageArgumentType.message())
-                                        .executes(ctx -> executeRain(ctx.getSource(), -1, MessageArgumentType.getMessage(ctx, "name").getString()))
+                        .then(Commands.literal("rain")
+                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                        .executes(ctx -> executeRain(
+                                                ctx.getSource(),
+                                                DEFAULT_DURATION,
+                                                StringArgumentType.getString(ctx, "name")
+                                        ))
                                 )
-                                .then(argument("duration", TimeArgumentType.time(1))
-                                        .then(argument("name", MessageArgumentType.message())
+                                .then(Commands.argument("duration", TimeArgument.time(1))
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> executeRain(
                                                         ctx.getSource(),
                                                         IntegerArgumentType.getInteger(ctx, "duration"),
-                                                        MessageArgumentType.getMessage(ctx, "name").getString()
+                                                        StringArgumentType.getString(ctx, "name")
                                                 ))
                                         )
                                 )
                         )
-                        .then(literal("thunder")
-                                .then(argument("name", MessageArgumentType.message())
-                                        .executes(ctx -> executeThunder(ctx.getSource(), -1, MessageArgumentType.getMessage(ctx, "name").getString()))
+                        .then(Commands.literal("thunder")
+                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                        .executes(ctx -> executeThunder(
+                                                ctx.getSource(),
+                                                DEFAULT_DURATION,
+                                                StringArgumentType.getString(ctx, "name")
+                                        ))
                                 )
-                                .then(argument("duration", TimeArgumentType.time(1))
-                                        .then(argument("name", MessageArgumentType.message())
+                                .then(Commands.argument("duration", TimeArgument.time(1))
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> executeThunder(
                                                         ctx.getSource(),
                                                         IntegerArgumentType.getInteger(ctx, "duration"),
-                                                        MessageArgumentType.getMessage(ctx, "name").getString()
+                                                        StringArgumentType.getString(ctx, "name")
                                                 ))
                                         )
                                 )
@@ -70,58 +74,73 @@ public class FieldWeatherCommand {
         );
     }
 
-    private static int processDuration(ServerCommandSource source, int duration, IntProvider provider) {
-        return duration == -1 ? provider.get(source.getServer().getOverworld().getRandom()) : duration;
+    private static int processDuration(CommandSourceStack source, int duration, IntProvider provider) {
+        return duration == DEFAULT_DURATION ? provider.sample(source.getServer().overworld().getRandom()) : duration;
     }
 
-    private static int executeClear(ServerCommandSource source, int duration, String fieldID) {
+    private static int executeClear(CommandSourceStack source, int duration, String fieldID) {
         DisjunctionField field = TemporalDisjunctionUnit.queryRegionServer(fieldID);
         if (field == null) {
-            source.sendFeedback(() -> Text.translatable("command.temporaldisjunction.field_id_missing", fieldID).formatted(Formatting.RED), false);
+            source.sendFailure(Component.translatable("command.temporaldisjunction.field_id_missing", fieldID).withStyle(ChatFormatting.RED));
             return 0;
         }
 
-        int actual = processDuration(source, duration, ServerWorld.CLEAR_WEATHER_DURATION_PROVIDER);
+        rememberWeather(source, field);
+        int actual = processDuration(source, duration, ServerLevel.RAIN_DELAY);
         field.clearWeatherTime = actual;
         field.rainTime = 0;
+        field.thunderTime = 0;
         field.isRaining = false;
         field.isThundering = false;
 
-        source.sendFeedback(() -> Text.translatable("command.temporaldisjunction.field_weather_set_clear", fieldID), true);
+        source.sendSuccess(() -> Component.translatable("command.temporaldisjunction.field_weather_set_clear", fieldID), true);
         return actual;
     }
 
-    private static int executeRain(ServerCommandSource source, int duration, String fieldID) {
+    private static int executeRain(CommandSourceStack source, int duration, String fieldID) {
         DisjunctionField field = TemporalDisjunctionUnit.queryRegionServer(fieldID);
         if (field == null) {
-            source.sendFeedback(() -> Text.translatable("command.temporaldisjunction.field_id_missing", fieldID).formatted(Formatting.RED), false);
+            source.sendFailure(Component.translatable("command.temporaldisjunction.field_id_missing", fieldID).withStyle(ChatFormatting.RED));
             return 0;
         }
 
-        int actual = processDuration(source, duration, ServerWorld.RAIN_WEATHER_DURATION_PROVIDER);
+        rememberWeather(source, field);
+        int actual = processDuration(source, duration, ServerLevel.RAIN_DURATION);
         field.clearWeatherTime = 0;
         field.rainTime = actual;
+        field.thunderTime = actual;
         field.isRaining = true;
         field.isThundering = false;
 
-        source.sendFeedback(() -> Text.translatable("command.temporaldisjunction.field_weather_set_rain", fieldID), true);
+        source.sendSuccess(() -> Component.translatable("command.temporaldisjunction.field_weather_set_rain", fieldID), true);
         return actual;
     }
 
-    private static int executeThunder(ServerCommandSource source, int duration, String fieldID) {
+    private static int executeThunder(CommandSourceStack source, int duration, String fieldID) {
         DisjunctionField field = TemporalDisjunctionUnit.queryRegionServer(fieldID);
         if (field == null) {
-            source.sendFeedback(() -> Text.translatable("command.temporaldisjunction.field_id_missing", fieldID).formatted(Formatting.RED), false);
+            source.sendFailure(Component.translatable("command.temporaldisjunction.field_id_missing", fieldID).withStyle(ChatFormatting.RED));
             return 0;
         }
 
-        int actual = processDuration(source, duration, ServerWorld.THUNDER_WEATHER_DURATION_PROVIDER);
+        rememberWeather(source, field);
+        int actual = processDuration(source, duration, ServerLevel.THUNDER_DURATION);
         field.clearWeatherTime = 0;
         field.rainTime = actual;
+        field.thunderTime = actual;
         field.isRaining = true;
         field.isThundering = true;
 
-        source.sendFeedback(() -> Text.translatable("command.temporaldisjunction.field_weather_set_thunder",fieldID), true);
+        source.sendSuccess(() -> Component.translatable("command.temporaldisjunction.field_weather_set_thunder", fieldID), true);
         return actual;
+    }
+
+    private static void rememberWeather(CommandSourceStack source, DisjunctionField field) {
+        for (ServerLevel level : source.getServer().getAllLevels()) {
+            if (level.dimension().identifier().toString().equals(field.dimension)) {
+                field.rememberWeather(level);
+                return;
+            }
+        }
     }
 }

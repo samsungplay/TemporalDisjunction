@@ -1,21 +1,21 @@
 package com.infiniteplay.temporaldisjunction.mixin;
 
 
+import com.infiniteplay.temporaldisjunction.MemoryBundle;
 import com.infiniteplay.temporaldisjunction.DisjunctionField;
 import com.infiniteplay.temporaldisjunction.RewindEngine;
-import com.infiniteplay.temporaldisjunction.MemoryBundle;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnit;
-import net.minecraft.entity.player.HungerManager;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.food.FoodData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(HungerManager.class)
+@Mixin(FoodData.class)
 public class HungerManagerMixin {
 
     private int prevFoodLevel = -1;
@@ -26,29 +26,29 @@ public class HungerManagerMixin {
 
     @Shadow
     private float saturationLevel;
-    private PlayerEntity playerInstance;
+    private Player playerInstance;
 
 
     @Inject(at = @At(value = "HEAD"), method = "add")
     private void onAdd(int food, float saturationModifier, CallbackInfo info) {
 
 
-        if (playerInstance != null && !playerInstance.getEntityWorld().isClient()) {
+        if (playerInstance != null && !playerInstance.level().isClientSide()) {
 
 
 //            playerInstance.sendMessage(new LiteralTextContent("Hunger update event fired! prev food level: " + this.foodLevel),false);
 
-            String dimension = playerInstance.getEntityWorld().getRegistryKey().getValue().toString();
+            String dimension = playerInstance.level().dimension().identifier().toString();
 
 
-            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(playerInstance.getEntityPos(), dimension);
+            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(playerInstance.position(), dimension);
 
 
             if (region == null || !region.isRewind) {
 
-                long time = region == null ? playerInstance.getEntityWorld().getTime() : region.time;
+                long time = region == null ? playerInstance.level().getGameTime() : region.time;
 
-                MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.HUNGER_UPDATE, playerInstance.getUuid(), playerInstance.getEntityPos(), playerInstance.getEntityWorld().getRegistryKey(), this.foodLevel, this.saturationLevel);
+                MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.HUNGER_UPDATE, playerInstance.getUUID(), playerInstance.position(), playerInstance.level().dimension(), this.foodLevel, this.saturationLevel);
 
                 RewindEngine.remember(dimension, time, memory);
             }
@@ -56,8 +56,8 @@ public class HungerManagerMixin {
 
     }
 
-    @Inject(at = @At(value = "TAIL"), method = "update")
-    private void onUpdate(ServerPlayerEntity player, CallbackInfo ci) {
+    @Inject(at = @At(value = "TAIL"), method = "tick")
+    private void onUpdate(ServerPlayer player, CallbackInfo ci) {
 
         if (playerInstance == null) playerInstance = player;
 
@@ -65,24 +65,24 @@ public class HungerManagerMixin {
             prevFoodLevel = foodLevel;
         }
 
-        if (MathHelper.approximatelyEquals(prevSaturation, -1)) {
+        if (Mth.equal(prevSaturation, -1)) {
             prevSaturation = saturationLevel;
         }
 
 
-        if (!player.getEntityWorld().isClient()) {
+        if (!player.level().isClientSide()) {
             if (this.prevFoodLevel != this.foodLevel
-                    || !MathHelper.approximatelyEquals(prevSaturation, saturationLevel)
+                    || !Mth.equal(prevSaturation, saturationLevel)
             ) {
-                String dimension = player.getEntityWorld().getRegistryKey().getValue().toString();
+                String dimension = player.level().dimension().identifier().toString();
 
-                DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(player.getEntityPos(), dimension);
+                DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(player.position(), dimension);
 
 
                 if (region == null || !region.isRewind) {
-                    long time = region == null ? player.getEntityWorld().getTime() : region.time;
+                    long time = region == null ? player.level().getGameTime() : region.time;
 
-                    MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.HUNGER_UPDATE, player.getUuid(), player.getEntityPos(), player.getEntityWorld().getRegistryKey(), this.prevFoodLevel, this.prevSaturation);
+                    MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.HUNGER_UPDATE, player.getUUID(), player.position(), player.level().dimension(), this.prevFoodLevel, this.prevSaturation);
 
                     RewindEngine.remember(dimension, time, memory);
                 }

@@ -1,14 +1,24 @@
 package com.infiniteplay.temporaldisjunction.mixin;
 
-import com.infiniteplay.temporaldisjunction.*;
+import com.infiniteplay.temporaldisjunction.DisjunctionField;
+import com.infiniteplay.temporaldisjunction.ServerPlayerEntityAccessor;
+import com.infiniteplay.temporaldisjunction.SharedRegionClock;
+import com.infiniteplay.temporaldisjunction.SharedRegionClockManager;
+import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnit;
+import com.infiniteplay.temporaldisjunction.ZombieSiegeManagerAccessor;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.village.ZombieSiegeManager;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.clock.ClockTimeMarkers;
+import net.minecraft.world.clock.ClockTimeMarker;
+import net.minecraft.world.clock.ServerClockManager;
+import net.minecraft.world.clock.WorldClock;
+import net.minecraft.world.entity.ai.village.VillageSiege;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
@@ -21,95 +31,112 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-@Mixin(ZombieSiegeManager.class)
+@Mixin(VillageSiege.class)
 public class ZombieSiegeMangerMixin implements ZombieSiegeManagerAccessor {
 
-    @Shadow private ZombieSiegeManager.State state;
+
     @Unique
     private @Nullable DisjunctionField currentField = null;
+
     @Unique
-    private final Map<String, ZombieSiegeManager> regionManagers = new ConcurrentHashMap<>();
+    private final Map<String, VillageSiege> regionManagers = new ConcurrentHashMap<>();
+
     @Unique
     private static final ThreadLocal<Boolean> IN_CUSTOM_SPAWN = ThreadLocal.withInitial(() -> false);
 
-
-    @WrapOperation(
-            method="spawn(Lnet/minecraft/server/world/ServerWorld;Z)V",
-            at= @At(value = "INVOKE", target = "Lnet/minecraft/server/world/ServerWorld;isDay()Z")
-    )
-    private boolean modifyIsDay(ServerWorld instance, Operation<Boolean> original) {
-        if (currentField != null) {
-            return currentField.isDay(instance.getDimension());
-        }
-        return original.call(instance);
-    }
-
-    @WrapOperation(
-            method = "spawn(Lnet/minecraft/server/world/ServerWorld;Z)V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/server/world/ServerWorld;getTimeOfDay()J")
-    )
-    private long modifyGetTimeOfDay(ServerWorld instance, Operation<Long> original) {
-        if (currentField != null) {
-            return currentField.timeOfDay;
-        }
-        return original.call(instance);
-    }
-
     @Unique
-    ThreadLocal<ServerPlayerEntity> serverPlayerEntity = new ThreadLocal<>();
+    private final ThreadLocal<ServerPlayer> serverPlayerEntity = new ThreadLocal<>();
+
     @WrapOperation(
-            method = "spawn(Lnet/minecraft/server/world/ServerWorld;)Z",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/PlayerEntity;getBlockPos()Lnet/minecraft/util/math/BlockPos;")
+            method = "tick(Lnet/minecraft/server/level/ServerLevel;Z)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;isBrightOutside()Z")
     )
-    private BlockPos modifyGetBlockPos(PlayerEntity instance, Operation<BlockPos> original) {
-        serverPlayerEntity.set((ServerPlayerEntity) instance);
+    private boolean modifyIsBrightOutside(ServerLevel instance, Operation<Boolean> original) {
+        if (currentField != null) {
+            return currentField.isDay(instance.dimensionType());
+        }
         return original.call(instance);
     }
 
     @WrapOperation(
-            method="spawn(Lnet/minecraft/server/world/ServerWorld;)Z",
-            at= @At(value = "INVOKE", target = "Lnet/minecraft/server/world/ServerWorld;isNearOccupiedPointOfInterest(Lnet/minecraft/util/math/BlockPos;)Z")
+            method = "tick(Lnet/minecraft/server/level/ServerLevel;Z)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/clock/ServerClockManager;isAtTimeMarker(Lnet/minecraft/core/Holder;Lnet/minecraft/resources/ResourceKey;)Z"
+            )
     )
-    private boolean modifyIsNearOccupiedPoint(ServerWorld instance, BlockPos blockPos, Operation<Boolean> original) {
-        ServerPlayerEntity player = serverPlayerEntity.get();
+    private boolean modifyIsAtTimeMarker(
+            ServerClockManager instance,
+            net.minecraft.core.Holder<WorldClock> clock,
+            ResourceKey<ClockTimeMarker> marker,
+            Operation<Boolean> original
+    ) {
+        if (currentField != null && marker.equals(ClockTimeMarkers.ROLL_VILLAGE_SIEGE)) {
+            long timeOfDay = Math.floorMod(currentField.timeOfDay, 24000L);
+            return timeOfDay == 18000L;
+        }
+        return original.call(instance, clock, marker);
+    }
+
+    @WrapOperation(
+            method = "tryToSetupSiege",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;blockPosition()Lnet/minecraft/core/BlockPos;")
+    )
+    private BlockPos modifyGetBlockPos(Player instance, Operation<BlockPos> original) {
+        if (instance instanceof ServerPlayer player) {
+            serverPlayerEntity.set(player);
+        }
+        return original.call(instance);
+    }
+
+    @WrapOperation(
+            method = "tryToSetupSiege",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;isVillage(Lnet/minecraft/core/BlockPos;)Z")
+    )
+    private boolean modifyIsVillage(ServerLevel instance, BlockPos blockPos, Operation<Boolean> original) {
+        ServerPlayer player = serverPlayerEntity.get();
         serverPlayerEntity.remove();
-        Vec3d pos = player.getEntityPos();
+        if (player == null) {
+            return original.call(instance, blockPos);
+        }
+
+        Vec3 pos = player.position();
         if (currentField != null && !currentField.contains(pos)) {
             return false;
-        } else if (currentField == null && ((ServerPlayerEntityAccessor)player).isInsideSomeField()) {
+        } else if (currentField == null && ((ServerPlayerEntityAccessor) player).isInsideSomeField()) {
             return false;
         }
         return original.call(instance, blockPos);
     }
 
     @Inject(
-            method = "spawn(Lnet/minecraft/server/world/ServerWorld;Z)V",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/village/ZombieSiegeManager;countdown:I", opcode = Opcodes.GETFIELD),
+            method = "tick(Lnet/minecraft/server/level/ServerLevel;Z)V",
+            at = @At(value = "FIELD", target = "Lnet/minecraft/world/entity/ai/village/VillageSiege;nextSpawnTime:I", opcode = Opcodes.GETFIELD),
             cancellable = true
     )
-    private void modifyCountdown(ServerWorld world, boolean spawnMonsters, CallbackInfo ci) {
+    private void modifyCountdown(ServerLevel world, boolean spawnMonsters, CallbackInfo ci) {
         if (!TemporalDisjunctionUnit.shouldTick(currentField)) {
             ci.cancel();
         }
     }
 
-    @Inject(method = "spawn(Lnet/minecraft/server/world/ServerWorld;Z)V", at = @At("HEAD"), cancellable = true)
-    private void onSpawn(ServerWorld world, boolean spawnMonsters, CallbackInfo ci) {
+    @Inject(method = "tick(Lnet/minecraft/server/level/ServerLevel;Z)V", at = @At("HEAD"), cancellable = true)
+    private void onSpawn(ServerLevel world, boolean spawnMonsters, CallbackInfo ci) {
         if (IN_CUSTOM_SPAWN.get()) {
             return;
         }
 
         IN_CUSTOM_SPAWN.set(true);
         try {
-            runForRegion(world, spawnMonsters, null, (ZombieSiegeManager) (Object) this);
+            runForRegion(world, spawnMonsters, null, (VillageSiege) (Object) this);
 
             Map<String, DisjunctionField> regions = TemporalDisjunctionUnit.dimensionRegionsServerMap
-                    .get(world.getRegistryKey().getValue().toString());
+                    .get(world.dimension().identifier().toString());
             if (regions != null) {
                 for (DisjunctionField region : regions.values()) {
-                    ZombieSiegeManager manager = regionManagers.computeIfAbsent(
+                    VillageSiege manager = regionManagers.computeIfAbsent(
                             region.id,
-                            id -> new ZombieSiegeManager()
+                            id -> new VillageSiege()
                     );
                     runForRegion(world, spawnMonsters, region, manager);
                 }
@@ -121,15 +148,15 @@ public class ZombieSiegeMangerMixin implements ZombieSiegeManagerAccessor {
     }
 
     @Unique
-    private void runForRegion(ServerWorld world, boolean spawnMonsters, @Nullable DisjunctionField region, ZombieSiegeManager manager) {
+    private void runForRegion(ServerLevel world, boolean spawnMonsters, @Nullable DisjunctionField region, VillageSiege manager) {
         if (region != null && region.isRewind) {
             return;
         }
 
         float multiplier = region == null ? 1.0f : region.getRawTimeMultiplier();
-        SharedRegionClock clock = SharedRegionClockManager.getClock(multiplier);
-        String tag = "ZOMBIE_SIEGE@" + world.getRegistryKey().getValue()
+        String tag = "ZOMBIE_SIEGE@" + world.dimension().identifier()
                 + "@" + (region == null ? "GLOBAL" : region.id);
+        SharedRegionClock clock = SharedRegionClockManager.getClock(multiplier, tag);
         if (!clock.tryConsume(tag, 50_000_000L)) {
             return;
         }
@@ -138,7 +165,7 @@ public class ZombieSiegeMangerMixin implements ZombieSiegeManagerAccessor {
         do {
             accessor.temporaldisjunction$setCurrentField(region);
             try {
-                manager.spawn(world, spawnMonsters);
+                manager.tick(world, spawnMonsters);
             } finally {
                 accessor.temporaldisjunction$setCurrentField(null);
             }
@@ -154,5 +181,4 @@ public class ZombieSiegeMangerMixin implements ZombieSiegeManagerAccessor {
     public @Nullable DisjunctionField temporaldisjunction$getCurrentField() {
         return currentField;
     }
-
 }

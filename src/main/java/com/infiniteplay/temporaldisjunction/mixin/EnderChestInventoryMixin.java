@@ -5,11 +5,11 @@ import com.infiniteplay.temporaldisjunction.RewindEngine;
 import com.infiniteplay.temporaldisjunction.MemoryBundle;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnit;
 import com.infiniteplay.temporaldisjunction.DisjunctionField;
-import net.minecraft.block.entity.EnderChestBlockEntity;
-import net.minecraft.entity.ContainerUser;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.inventory.EnderChestInventory;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.entity.ContainerUser;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.inventory.PlayerEnderChestContainer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.EnderChestBlockEntity;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -17,23 +17,34 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(EnderChestInventory.class)
+@Mixin(PlayerEnderChestContainer.class)
 public class EnderChestInventoryMixin {
 
-    @Shadow private @Nullable EnderChestBlockEntity activeBlockEntity;
+    @Shadow private @Nullable EnderChestBlockEntity activeChest;
 
-    @Inject(at=@At(value="HEAD"),method="onClose")
+    @Inject(at = @At(value = "HEAD"), method = "stopOpen")
     private void onClose(ContainerUser containerUser, CallbackInfo info) {
 
-        if(this.activeBlockEntity != null && this.activeBlockEntity.getWorld() != null) {
+        if(this.activeChest != null && this.activeChest.getLevel() != null) {
 
+            Level level = this.activeChest.getLevel();
+            LivingEntity livingEntity = containerUser.getLivingEntity();
 
-            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(containerUser.asLivingEntity().getEntityPos(),activeBlockEntity.getWorld().getRegistryKey().getValue().toString());
+            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(
+                    livingEntity.position(),
+                    level.dimension().identifier().toString()
+            );
 
             if(region == null || !region.isRewind) {
-                MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.CLOSE_SCREEN, activeBlockEntity.getWorld().getRegistryKey(), containerUser.asLivingEntity().getEntityPos(), containerUser.asLivingEntity().getUuid(), "enderchest");
+                MemoryBundle memory = new MemoryBundle(
+                        MemoryBundle.MemoryType.CLOSE_SCREEN,
+                        level.dimension(),
+                        livingEntity.position(),
+                        livingEntity.getUUID(),
+                        "enderchest"
+                );
 
-                RewindEngine.remember(activeBlockEntity.getWorld().getRegistryKey().getValue().toString(),region == null ? activeBlockEntity.getWorld().getTime() : region.time,memory);
+                RewindEngine.remember(level.dimension().identifier().toString(), region == null ? level.getGameTime() : region.time, memory);
 
             }
 //            TemporalDisjunctionMod.LOGGER.info(this.activeBlockEntity.getWorld().isClient + "@ on close event fired!!! (ENDER CHEST)");

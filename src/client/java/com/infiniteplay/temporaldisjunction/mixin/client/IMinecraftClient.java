@@ -1,12 +1,12 @@
 package com.infiniteplay.temporaldisjunction.mixin.client;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.RenderTickCounter;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-@Mixin(MinecraftClient.class)
+@Mixin(Minecraft.class)
 public interface IMinecraftClient {
-    @Accessor
-    RenderTickCounter.Dynamic getRenderTickCounter();
+    @Accessor("deltaTracker")
+    DeltaTracker.Timer getRenderTickCounter();
 }

@@ -2,11 +2,10 @@ package com.infiniteplay.temporaldisjunction.mixin.client;
 
 import com.infiniteplay.temporaldisjunction.DisjunctionField;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnitClient;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteAtlasTexture;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -20,12 +19,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-@Mixin(SpriteAtlasTexture.class)
+@Mixin(TextureAtlas.class)
 public abstract class SpriteAtlasTextureMixin {
     @Shadow
-    private List<SpriteContents.Animator> animators;
-    @Shadow
-    private Map<Identifier, Sprite> sprites;
+    private List<TextureAtlasSprite> sprites;
 
     Map<Integer, Boolean> frameRewindMap = new HashMap<>();
 
@@ -46,16 +43,16 @@ public abstract class SpriteAtlasTextureMixin {
     @Unique
     private void forwardAnimatedSprites() {
 
-        for (Sprite sprite : sprites.values()) {
+        for (TextureAtlasSprite sprite : sprites) {
 
-            SpriteContents spriteContents = sprite.getContents();
+            SpriteContents spriteContents = sprite.contents();
 
-            SpriteContents.Animation animation = ((ISpriteContents) spriteContents).getAnimation();
+            Object animation = ((ISpriteContents) spriteContents).getAnimation();
             if (animation == null) {
                 continue;
             }
 
-            List<SpriteContents.AnimationFrame> frames = ((ISpriteContentsAnimation) animation).getFrames();
+            List<?> frames = ((ISpriteContentsAnimation) animation).getFrames();
 
 
             if (frameRewindMap.getOrDefault(sprite.hashCode(), false)) {
@@ -73,16 +70,16 @@ public abstract class SpriteAtlasTextureMixin {
     private void rewindAnimatedSprites() {
 
 
-        for (Sprite sprite : sprites.values()) {
+        for (TextureAtlasSprite sprite : sprites) {
 
-            SpriteContents spriteContents = sprite.getContents();
+            SpriteContents spriteContents = sprite.contents();
 
-            SpriteContents.Animation animation = ((ISpriteContents) spriteContents).getAnimation();
+            Object animation = ((ISpriteContents) spriteContents).getAnimation();
             if (animation == null) {
                 continue;
             }
 
-            List<SpriteContents.AnimationFrame> frames = ((ISpriteContentsAnimation) animation).getFrames();
+            List<?> frames = ((ISpriteContentsAnimation) animation).getFrames();
 
 
             if (!frameRewindMap.getOrDefault(sprite.hashCode(), false)) {
@@ -98,14 +95,14 @@ public abstract class SpriteAtlasTextureMixin {
     }
 
 
-    @Inject(at = @At(value = "TAIL"), method = "tickAnimatedSprites")
+    @Inject(at = @At(value = "TAIL"), method = "cycleAnimationFrames")
     private void onTickAnimatedSprites(CallbackInfo info) {
 //        TemporalDisjunctionMod.LOGGER.info(this.animatedSprites.size());
 
-        if (!this.animators.isEmpty() && MinecraftClient.getInstance().player != null) {
+        if (!this.sprites.isEmpty() && Minecraft.getInstance().player != null) {
 
 
-            DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(MinecraftClient.getInstance().player.getEntityPos());
+            DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(Minecraft.getInstance().player.position());
             if (region != null && region.isRewind) {
                 rewindAnimatedSprites();
             } else {

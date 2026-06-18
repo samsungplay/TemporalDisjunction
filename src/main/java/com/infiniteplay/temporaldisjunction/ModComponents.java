@@ -1,94 +1,96 @@
 package com.infiniteplay.temporaldisjunction;
 
 import com.mojang.serialization.Codec;
-import net.minecraft.component.ComponentType;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.Identifier;
 
 public class ModComponents {
 
-    public static ComponentType<Float> TIME_MULTIPLIER;
+    public static DataComponentType<Float> TIME_MULTIPLIER;
 
-    public static ComponentType<String> OFFSET;
+    public static DataComponentType<String> OFFSET;
 
-    public static ComponentType<String> SIZE;
+    public static DataComponentType<String> SIZE;
 
-    public static ComponentType<Boolean> SHOW_BOUNDING_BOX;
+    public static DataComponentType<Boolean> SHOW_BOUNDING_BOX;
 
-    public static ComponentType<Boolean> PREV_SHOW_BOUNDING_BOX;
+    public static DataComponentType<Boolean> PREV_SHOW_BOUNDING_BOX;
 
-    public static ComponentType<String> MIRROR;
+    public static DataComponentType<String> MIRROR;
 
-    public static ComponentType<String> ROTATION;
+    public static DataComponentType<String> ROTATION;
 
-    public static ComponentType<String> FIELD_ID;
+    public static DataComponentType<String> FIELD_ID;
 
-    public static ComponentType<String> PREV_BOUNDS;
-    public static ComponentType<Float> PREV_TIME_MULTIPLIER;
+    public static DataComponentType<String> PREV_BOUNDS;
+    public static DataComponentType<Float> PREV_TIME_MULTIPLIER;
+
+
 
 
     public static void initialize() {
         TIME_MULTIPLIER = Registry.register(
-                Registries.DATA_COMPONENT_TYPE,
-                Identifier.of("temporaldisjunction", "time_multiplier"),
-                ComponentType.<Float>builder().codec(Codec.FLOAT).build()
+                BuiltInRegistries.DATA_COMPONENT_TYPE,
+                Identifier.fromNamespaceAndPath("temporaldisjunction", "time_multiplier"),
+                DataComponentType.<Float>builder().persistent(Codec.FLOAT).build()
         );
 
         OFFSET = Registry.register(
-                Registries.DATA_COMPONENT_TYPE,
-                Identifier.of("temporaldisjunction", "offset"),
-                ComponentType.<String>builder().codec(Codec.STRING).build()
+                BuiltInRegistries.DATA_COMPONENT_TYPE,
+                Identifier.fromNamespaceAndPath("temporaldisjunction", "offset"),
+                DataComponentType.<String>builder().persistent(Codec.STRING).build()
         );
 
         SIZE = Registry.register(
-                Registries.DATA_COMPONENT_TYPE,
-                Identifier.of("temporaldisjunction","size"),
-                ComponentType.<String>builder().codec(Codec.STRING).build()
+                BuiltInRegistries.DATA_COMPONENT_TYPE,
+                Identifier.fromNamespaceAndPath("temporaldisjunction", "size"),
+                DataComponentType.<String>builder().persistent(Codec.STRING).build()
         );
 
 
         SHOW_BOUNDING_BOX = Registry.register(
-                Registries.DATA_COMPONENT_TYPE,
-                Identifier.of("temporaldisjunction", "show_bounding_box"),
-                ComponentType.<Boolean>builder().codec(Codec.BOOL).build()
+                BuiltInRegistries.DATA_COMPONENT_TYPE,
+                Identifier.fromNamespaceAndPath("temporaldisjunction", "show_bounding_box"),
+                DataComponentType.<Boolean>builder().persistent(Codec.BOOL).build()
         );
 
         MIRROR = Registry.register(
-                Registries.DATA_COMPONENT_TYPE,
-                Identifier.of("temporaldisjunction","mirror"),
-                ComponentType.<String>builder().codec(Codec.STRING).build()
+                BuiltInRegistries.DATA_COMPONENT_TYPE,
+                Identifier.fromNamespaceAndPath("temporaldisjunction", "mirror"),
+                DataComponentType.<String>builder().persistent(Codec.STRING).build()
         );
 
         ROTATION = Registry.register(
-                Registries.DATA_COMPONENT_TYPE,
-                Identifier.of("temporaldisjunction","rotation"),
-                ComponentType.<String>builder().codec(Codec.STRING).build()
+                BuiltInRegistries.DATA_COMPONENT_TYPE,
+                Identifier.fromNamespaceAndPath("temporaldisjunction", "rotation"),
+                DataComponentType.<String>builder().persistent(Codec.STRING).build()
         );
 
         FIELD_ID = Registry.register(
-                Registries.DATA_COMPONENT_TYPE,
-                Identifier.of("temporaldisjunction","field_id"),
-                ComponentType.<String>builder().codec(Codec.STRING).build()
+                BuiltInRegistries.DATA_COMPONENT_TYPE,
+                Identifier.fromNamespaceAndPath("temporaldisjunction", "field_id"),
+                DataComponentType.<String>builder().persistent(Codec.STRING).build()
         );
 
         PREV_BOUNDS = Registry.register(
-                Registries.DATA_COMPONENT_TYPE,
-                Identifier.of("temporaldisjunction","prev_bounds"),
-                ComponentType.<String>builder().codec(Codec.STRING).build()
+                BuiltInRegistries.DATA_COMPONENT_TYPE,
+                Identifier.fromNamespaceAndPath("temporaldisjunction", "prev_bounds"),
+                DataComponentType.<String>builder().persistent(Codec.STRING).build()
         );
 
         PREV_TIME_MULTIPLIER = Registry.register(
-                Registries.DATA_COMPONENT_TYPE,
-                Identifier.of("temporaldisjunction","prev_time_multiplier"),
-                ComponentType.<Float>builder().codec(Codec.FLOAT).build()
+                BuiltInRegistries.DATA_COMPONENT_TYPE,
+                Identifier.fromNamespaceAndPath("temporaldisjunction", "prev_time_multiplier"),
+                DataComponentType.<Float>builder().persistent(Codec.FLOAT).build()
         );
 
 
         PREV_SHOW_BOUNDING_BOX = Registry.register(
-                Registries.DATA_COMPONENT_TYPE,
-                Identifier.of("temporaldisjunction", "prev_show_bounding_box"),
-                ComponentType.<Boolean>builder().codec(Codec.BOOL).build()
+                BuiltInRegistries.DATA_COMPONENT_TYPE,
+                Identifier.fromNamespaceAndPath("temporaldisjunction", "prev_show_bounding_box"),
+                DataComponentType.<Boolean>builder().persistent(Codec.BOOL).build()
         );
 
 

@@ -1,13 +1,16 @@
 package com.infiniteplay.temporaldisjunction.mixin;
 
-
-import com.infiniteplay.temporaldisjunction.*;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.s2c.play.*;
+import com.infiniteplay.temporaldisjunction.DisjunctionField;
+import com.infiniteplay.temporaldisjunction.MemoryBundle;
+import com.infiniteplay.temporaldisjunction.RewindEngine;
+import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnit;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundMountScreenOpenPacket;
+import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerCommonNetworkHandler;
-import net.minecraft.server.network.ServerPlayNetworkHandler;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerCommonPacketListenerImpl;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -15,59 +18,34 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(ServerCommonNetworkHandler.class)
+@Mixin(ServerCommonPacketListenerImpl.class)
 public abstract class ServerCommonNetworkHandlerMixin {
-
-
 
     @Shadow @Final protected MinecraftServer server;
 
-    @Inject(at = @At(value = "HEAD"), method = "sendPacket")
+    @Inject(at = @At("HEAD"), method = "send(Lnet/minecraft/network/protocol/Packet;)V")
     private void onSendPacket(Packet<?> packet, CallbackInfo ci) {
-
-
-
-        if ((Object) this instanceof ServerPlayNetworkHandler) {
-            ServerPlayNetworkHandler playHandler = (ServerPlayNetworkHandler) (Object) this;
-            ServerPlayerEntity player = playHandler.getPlayer();
-
-            if (packet instanceof OpenMountScreenS2CPacket) {
-
-//            player.sendMessage(new LiteralText("open horse screen!  " ), false);
-
-                String dimension = player.getEntityWorld().getRegistryKey().getValue().toString();
-                DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(player.getEntityPos(), dimension);
-
-                if (region == null || !region.isRewind) {
-
-                    long time = region == null ? player.getEntityWorld().getTime() : region.time;
-
-                    MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.OPEN_SCREEN, player.getEntityWorld().getRegistryKey(), player.getEntityPos(), player.getUuid());
-
-                    RewindEngine.remember(dimension, time, memory);
-                }
-
-            } else if (packet instanceof OpenScreenS2CPacket) {
-//            player.sendMessage(new LiteralText("open screen1" + ((OpenScreenS2CPacket) packet).getScreenHandlerType()),false);
-
-
-                String dimension = player.getEntityWorld().getRegistryKey().getValue().toString();
-                DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(player.getEntityPos(), dimension);
-
-                if (region == null || !region.isRewind) {
-
-                    long time = region == null ? player.getEntityWorld().getTime() : region.time;
-
-                    MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.OPEN_SCREEN, player.getEntityWorld().getRegistryKey(), player.getEntityPos(), player.getUuid());
-
-                    RewindEngine.remember(dimension, time, memory);
-                }
-            } else if (packet instanceof SetTradeOffersS2CPacket) {
-                //TemporalDisjunctionMod.LOGGER.info("set trade offers packet fired!" + ((SetTradeOffersS2CPacket) packet).getExperience() + "," + ((SetTradeOffersS2CPacket) packet).getLevelProgress() + "," + ((SetTradeOffersS2CPacket) packet).isLeveled() + "," + ((SetTradeOffersS2CPacket) packet).isRefreshable());
-            }
-
+        if (!((Object) this instanceof ServerGamePacketListenerImpl playHandler)) {
+            return;
+        }
+        if (!(packet instanceof ClientboundMountScreenOpenPacket || packet instanceof ClientboundOpenScreenPacket)) {
+            return;
         }
 
+        ServerPlayer player = playHandler.player;
+        String dimension = player.level().dimension().identifier().toString();
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(player.position(), dimension);
 
+        if (region == null || !region.isRewind) {
+            long time = region == null ? player.level().getGameTime() : region.time;
+            MemoryBundle memory = new MemoryBundle(
+                    MemoryBundle.MemoryType.OPEN_SCREEN,
+                    player.level().dimension(),
+                    player.position(),
+                    player.getUUID()
+            );
+
+            RewindEngine.remember(dimension, time, memory);
+        }
     }
 }

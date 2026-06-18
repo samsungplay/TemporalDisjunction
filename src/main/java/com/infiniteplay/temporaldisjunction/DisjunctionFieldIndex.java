@@ -1,9 +1,12 @@
 package com.infiniteplay.temporaldisjunction;
 
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
-import java.util.*;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Collectors;
@@ -11,19 +14,15 @@ import java.util.stream.Collectors;
 public class DisjunctionFieldIndex {
     private static final int CELL_SIZE = 32;
 
-    // Spatial index: maps 2D grid cell keys to sets of DisjunctionFields
     private final ConcurrentMap<Long, Set<DisjunctionField>> spatialIndex = new ConcurrentHashMap<>();
-
-    // Tracks which cells each region was inserted into (by region ID)
     private final ConcurrentMap<String, Set<Long>> regionCellMap = new ConcurrentHashMap<>();
-
-    // Lock per region ID
     private final ConcurrentMap<String, Object> regionLocks = new ConcurrentHashMap<>();
 
     public void insert(DisjunctionField field) {
         Object lock = regionLocks.computeIfAbsent(field.id, k -> new Object());
 
         synchronized (lock) {
+            removeIndexedFieldsById(field.id);
             Set<Long> cellKeys = computeTouchedCells(field.box);
             regionCellMap.put(field.id, cellKeys);
 
@@ -37,20 +36,7 @@ public class DisjunctionFieldIndex {
         Object lock = regionLocks.computeIfAbsent(field.id, k -> new Object());
 
         synchronized (lock) {
-            Set<Long> cells = regionCellMap.remove(field.id);
-            if (cells == null) return;
-
-            for (Long cellKey : cells) {
-                Set<DisjunctionField> fields = spatialIndex.get(cellKey);
-                if (fields != null) {
-                    fields.remove(field);
-                    if (fields.isEmpty()) {
-                        spatialIndex.remove(cellKey, Collections.emptySet());
-                    }
-                }
-            }
-
-            // Optional: clean up lock entry
+            removeIndexedFieldsById(field.id);
             regionLocks.remove(field.id);
         }
     }
@@ -59,21 +45,7 @@ public class DisjunctionFieldIndex {
         Object lock = regionLocks.computeIfAbsent(field.id, k -> new Object());
 
         synchronized (lock) {
-            // Use previous box to know what cells to remove from
-            Set<Long> prevCells = regionCellMap.remove(field.id);
-            if (prevCells != null) {
-                for (Long cellKey : prevCells) {
-                    Set<DisjunctionField> fields = spatialIndex.get(cellKey);
-                    if (fields != null) {
-                        fields.remove(field);
-                        if (fields.isEmpty()) {
-                            spatialIndex.remove(cellKey, Collections.emptySet());
-                        }
-                    }
-                }
-            }
-
-            // Reinsert with new box
+            removeIndexedFieldsById(field.id);
             Set<Long> newCells = computeTouchedCells(field.box);
             regionCellMap.put(field.id, newCells);
             for (Long key : newCells) {
@@ -82,7 +54,18 @@ public class DisjunctionFieldIndex {
         }
     }
 
-    public List<DisjunctionField> query(Vec3d pos, String dimension) {
+    private void removeIndexedFieldsById(String fieldId) {
+        regionCellMap.remove(fieldId);
+        for (var entry : spatialIndex.entrySet()) {
+            Set<DisjunctionField> fields = entry.getValue();
+            fields.removeIf(indexedField -> fieldId.equals(indexedField.id));
+            if (fields.isEmpty()) {
+                spatialIndex.remove(entry.getKey(), fields);
+            }
+        }
+    }
+
+    public List<DisjunctionField> query(Vec3 pos, String dimension) {
         long key = getCellKey(pos.x, pos.z);
         Set<DisjunctionField> candidates = spatialIndex.getOrDefault(key, Collections.emptySet());
 
@@ -91,7 +74,7 @@ public class DisjunctionFieldIndex {
                 .collect(Collectors.toList());
     }
 
-    public List<DisjunctionField> queryIgnoreY(Vec3d pos, String dimension) {
+    public List<DisjunctionField> queryIgnoreY(Vec3 pos, String dimension) {
         long key = getCellKey(pos.x, pos.z);
         Set<DisjunctionField> candidates = spatialIndex.getOrDefault(key, Collections.emptySet());
 
@@ -106,9 +89,7 @@ public class DisjunctionFieldIndex {
         regionLocks.clear();
     }
 
-    // --- Utility Methods ---
-
-    private static Set<Long> computeTouchedCells(Box box) {
+    private static Set<Long> computeTouchedCells(AABB box) {
         int minX = (int) Math.floor(box.minX / CELL_SIZE);
         int maxX = (int) Math.floor(box.maxX / CELL_SIZE);
         int minZ = (int) Math.floor(box.minZ / CELL_SIZE);

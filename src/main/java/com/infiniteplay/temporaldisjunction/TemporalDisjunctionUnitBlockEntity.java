@@ -1,24 +1,25 @@
 package com.infiniteplay.temporaldisjunction;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntityType;
-import net.minecraft.block.entity.StructureBlockBlockEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.storage.ReadView;
-import net.minecraft.storage.WriteView;
-import net.minecraft.structure.StructurePlacementData;
-import net.minecraft.structure.StructureTemplate;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Vec3i;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.entity.StructureBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
 
-public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntity {
+public class TemporalDisjunctionUnitBlockEntity extends StructureBlockEntity {
 
     String regionID = UUID.randomUUID().toString();
     boolean hasRegion = false;
@@ -30,18 +31,13 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
     float minTimeMultiplier = 1.0f;
     int temporalIntensityLevel;
 
-    Box prevBox;
+    AABB prevBox;
     boolean prevShowBoundingBox = true;
     float prevTimeMultiplier = 1.0f;
 
-    public TemporalDisjunctionUnitBlockEntity(BlockPos pos, BlockState state) {
-        super(pos, state);
-        this.setSize(new Vec3i(3, 3, 3));
-    }
-
-    @Override
-    public boolean supports(BlockState state) {
-        return ModBlockEntities.TEMPORAL_DISJUNCTION_UNIT_BLOCK_ENTITY.supports(state);
+    public TemporalDisjunctionUnitBlockEntity(BlockPos worldPosition, BlockState state) {
+        super(worldPosition, state);
+        this.setStructureSize(new Vec3i(3, 3, 3));
     }
 
     @Override
@@ -50,8 +46,8 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
     }
 
     @Override
-    protected void writeData(WriteView view) {
-        super.writeData(view);
+    protected void saveAdditional(ValueOutput view) {
+        super.saveAdditional(view);
         view.putString("regionID", regionID);
         view.putBoolean("hasRegion", hasRegion);
         view.putFloat("maxFieldSize", maxFieldSize);
@@ -72,35 +68,35 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
     }
 
     @Override
-    protected void readData(ReadView view) {
-        super.readData(view);
-        regionID = view.getString("regionID", "unknown");
-        hasRegion = view.getBoolean("hasRegion", false);
-        maxFieldSize = view.getFloat("maxFieldSize", 3.0f);
-        fieldExtensionLevel = view.getInt("fieldExtensionLevel", 0);
-        maxTimeMultiplier = view.getFloat("maxTimeMultiplier", 1.0f);
-        minTimeMultiplier = view.getFloat("minTimeMultiplier", 1.0f);
-        temporalIntensityLevel = view.getInt("temporalIntensityLevel", 0);
-        prevShowBoundingBox = view.getBoolean("prevShowBoundingBox", false);
-        prevTimeMultiplier = view.getFloat("prevTimeMultiplier", 1.0f);
-        double prevBoxMinX = view.getDouble("prevBoxMinX", 0.0d);
-        double prevBoxMinY = view.getDouble("prevBoxMinY", 0.0d);
-        double prevBoxMinZ = view.getDouble("prevBoxMinZ", 0.0d);
-        double prevBoxMaxX = view.getDouble("prevBoxMaxX", 0.0d);
-        double prevBoxMaxY = view.getDouble("prevBoxMaxY", 0.0d);
-        double prevBoxMaxZ = view.getDouble("prevBoxMaxZ", 0.0d);
-        prevBox = new Box(new Vec3d(prevBoxMinX,prevBoxMinY, prevBoxMinZ), new Vec3d(prevBoxMaxX,prevBoxMaxY, prevBoxMaxZ));
+    protected void loadAdditional(ValueInput view) {
+        super.loadAdditional(view);
+        regionID = view.getStringOr("regionID", "unknown");
+        hasRegion = view.getBooleanOr("hasRegion", false);
+        maxFieldSize = view.getFloatOr("maxFieldSize", 3.0f);
+        fieldExtensionLevel = view.getIntOr("fieldExtensionLevel", 0);
+        maxTimeMultiplier = view.getFloatOr("maxTimeMultiplier", 1.0f);
+        minTimeMultiplier = view.getFloatOr("minTimeMultiplier", 1.0f);
+        temporalIntensityLevel = view.getIntOr("temporalIntensityLevel", 0);
+        prevShowBoundingBox = view.getBooleanOr("prevShowBoundingBox", false);
+        prevTimeMultiplier = view.getFloatOr("prevTimeMultiplier", 1.0f);
+        double prevBoxMinX = view.getDoubleOr("prevBoxMinX", 0.0d);
+        double prevBoxMinY = view.getDoubleOr("prevBoxMinY", 0.0d);
+        double prevBoxMinZ = view.getDoubleOr("prevBoxMinZ", 0.0d);
+        double prevBoxMaxX = view.getDoubleOr("prevBoxMaxX", 0.0d);
+        double prevBoxMaxY = view.getDoubleOr("prevBoxMaxY", 0.0d);
+        double prevBoxMaxZ = view.getDoubleOr("prevBoxMaxZ", 0.0d);
+        prevBox = new AABB(new Vec3(prevBoxMinX,prevBoxMinY, prevBoxMinZ), new Vec3(prevBoxMaxX,prevBoxMaxY, prevBoxMaxZ));
     }
 
-    public void tickServer(ServerWorld world) {
+    public void tickServer(ServerLevel level) {
     }
 
 
     @Override
-    public boolean openScreen(PlayerEntity player) {
+    public boolean usedBy(Player player) {
 
-        if (player.getEntityWorld().isClient()) {
-            player.openStructureBlockScreen(this);
+        if (player.level().isClientSide()) {
+            player.openStructureBlock(this);
         }
 
         return true;
@@ -108,30 +104,28 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
 
     }
 
-    public Vec3d[] calcBounds() {
-        BlockPos startPos = this.getPos().add(this.getOffset()).add(0, -1, 0);
-        BlockPos endPos = startPos.add(this.getSize());
+    public Vec3[] calcBounds() {
+        BlockPos startPos = this.getBlockPos().offset(this.getStructurePos()).offset(0, -1, 0);
+        BlockPos endPos = startPos.offset(this.getStructureSize());
         BlockPos lowerBounds = new BlockPos(Math.min(startPos.getX(), endPos.getX()), Math.min(startPos.getY(), endPos.getY()), Math.min(startPos.getZ(), endPos.getZ()));
         BlockPos upperBounds = new BlockPos(Math.max(startPos.getX(), endPos.getX()), Math.max(startPos.getY(), endPos.getY()), Math.max(startPos.getZ(), endPos.getZ()));
 
-        StructurePlacementData placementData = (new StructurePlacementData()).setMirror(this.getMirror()).setRotation(this.getRotation()).setIgnoreEntities(true).setPosition(this.getPos());
-
-        lowerBounds = StructureTemplate.transform(placementData, lowerBounds);
-        upperBounds = StructureTemplate.transform(placementData, upperBounds);
+        lowerBounds = StructureTemplate.transform(lowerBounds, this.getMirror(), this.getRotation(), this.getBlockPos());
+        upperBounds = StructureTemplate.transform(upperBounds, this.getMirror(), this.getRotation(), this.getBlockPos());
 
 
-        return new Vec3d[]{new Vec3d(lowerBounds.getX(), lowerBounds.getY(), lowerBounds.getZ()), new Vec3d(upperBounds.getX(), upperBounds.getY(), upperBounds.getZ())};
+        return new Vec3[]{new Vec3(lowerBounds.getX(), lowerBounds.getY(), lowerBounds.getZ()), new Vec3(upperBounds.getX(), upperBounds.getY(), upperBounds.getZ())};
 
     }
 
     @Override
-    public void setTemplateName(@Nullable String name) {
-        super.setTemplateName(name);
-        if (world == null)
+    public void setStructureName(@Nullable String name) {
+        super.setStructureName(name);
+        if (level == null)
             return;
 
 
-        if (name != null && !this.world.isClient()) {
+        if (name != null && !this.level.isClientSide()) {
 
             if (name.length() == 0) {
                 name = "1.0";
@@ -145,16 +139,16 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
                 }
 
 
-                if (hasRegion && !MathHelper.approximatelyEquals(prevTimeMultiplier, timeMultiplier)) {
+                if (hasRegion && !Mth.equal(prevTimeMultiplier, timeMultiplier)) {
 
 
-                    ModUtils.playSound(world, ModSounds.LINK_SOUND, pos);
-                    PlayerEntity player = getPlayer();
+                    ModUtils.playSound(level, ModSounds.LINK_SOUND, worldPosition);
+                    Player player = getPlayer();
                     if (player != null)
-                        player.sendMessage(Text.translatable("tdu.config_updated",timeMultiplier).formatted(Formatting.DARK_AQUA), false);
+                        player.sendSystemMessage(Component.translatable("tdu.config_updated",timeMultiplier).withStyle(ChatFormatting.DARK_AQUA));
                     TemporalDisjunctionUnit.setTimeMultiplier(regionID, timeMultiplier);
-                } else if (!hasRegion && world instanceof ServerWorld && isRedstonePowered) {
-                    initRegion((ServerWorld) world);
+                } else if (!hasRegion && level instanceof ServerLevel && isRedstonePowered) {
+                    initRegion((ServerLevel) level);
                 }
             } finally {
                 prevTimeMultiplier = timeMultiplier;
@@ -165,18 +159,18 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
 
     }
 
-    private PlayerEntity getPlayer() {
-        if (this.getMetadata().isEmpty()) {
+    private Player getPlayer() {
+        if (this.getMetaData().isEmpty()) {
             return null;
         }
-        if (world == null) {
+        if (level == null) {
             return null;
         }
 
         try {
 
-            UUID playerUUID = UUID.fromString(this.getMetadata().split("@")[1]);
-            return world.getPlayerByUuid(playerUUID);
+            UUID playerUUID = UUID.fromString(this.getMetaData().split("@")[1]);
+            return level.getPlayerByUUID(playerUUID);
         } catch (ArrayIndexOutOfBoundsException e) {
             return null;
         }
@@ -188,13 +182,13 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
     private boolean validateTimeMultiplier(float timeMultiplier, boolean alwaysShowMessage) {
 
         if ((timeMultiplier < minTimeMultiplier || timeMultiplier > maxTimeMultiplier) &&
-                (alwaysShowMessage || !MathHelper.approximatelyEquals(prevTimeMultiplier, timeMultiplier))) {
-            ModUtils.playSound(getWorld(), ModSounds.ERROR_SOUND, this.getPos());
+                (alwaysShowMessage || !Mth.equal(prevTimeMultiplier, timeMultiplier))) {
+            ModUtils.playSound(getLevel(), ModSounds.ERROR_SOUND, this.getBlockPos());
 
-            PlayerEntity player = getPlayer();
+            Player player = getPlayer();
             if (player != null) {
-                player.sendMessage(Text.translatable("tdu.invalidated_multiplier").formatted(Formatting.DARK_AQUA), false);
-                player.sendMessage(Text.translatable("tdu.tip_intensity").formatted(Formatting.AQUA), false);
+                player.sendSystemMessage(Component.translatable("tdu.invalidated_multiplier").withStyle(ChatFormatting.DARK_AQUA));
+                player.sendSystemMessage(Component.translatable("tdu.tip_intensity").withStyle(ChatFormatting.AQUA));
             }
             deInitRegion(false);
             return false;
@@ -203,14 +197,14 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
         return true;
     }
 
-    private boolean validateBounds(Box box, boolean alwaysShowMessage) {
-        if ((box.getLengthX() > maxFieldSize || box.getLengthY() > maxFieldSize || box.getLengthZ() > maxFieldSize) &&
-                (alwaysShowMessage || prevBox.getLengthX() != box.getLengthX() || prevBox.getLengthY() != box.getLengthY() || prevBox.getLengthZ() != box.getLengthZ())) {
-            ModUtils.playSound(this.getWorld(), ModSounds.ERROR_SOUND, this.getPos());
-            PlayerEntity player = getPlayer();
+    private boolean validateBounds(AABB box, boolean alwaysShowMessage) {
+        if ((box.getXsize() > maxFieldSize || box.getYsize() > maxFieldSize || box.getZsize() > maxFieldSize) &&
+                (alwaysShowMessage || prevBox.getXsize() != box.getXsize() || prevBox.getYsize() != box.getYsize() || prevBox.getZsize() != box.getZsize())) {
+            ModUtils.playSound(this.getLevel(), ModSounds.ERROR_SOUND, this.getBlockPos());
+            Player player = getPlayer();
             if (player != null) {
-                player.sendMessage(Text.translatable("tdu.invalidated_size").formatted(Formatting.DARK_AQUA), false);
-                player.sendMessage(Text.translatable("tdu.tip_extension").formatted(Formatting.AQUA), false);
+                player.sendSystemMessage(Component.translatable("tdu.invalidated_size").withStyle(ChatFormatting.DARK_AQUA));
+                player.sendSystemMessage(Component.translatable("tdu.tip_extension").withStyle(ChatFormatting.AQUA));
             }
             deInitRegion(false);
             return false;
@@ -221,14 +215,14 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
 
 
     @Override
-    public void setOffset(BlockPos pos) {
-        super.setOffset(pos);
+    public void setStructurePos(BlockPos worldPosition) {
+        super.setStructurePos(worldPosition);
 
-        if (world == null) return;
+        if (level == null) return;
 
-        if (!this.world.isClient()) {
-            Vec3d[] bounds = calcBounds();
-            Box box = new Box(bounds[0], bounds[1]);
+        if (!this.level.isClientSide()) {
+            Vec3[] bounds = calcBounds();
+            AABB box = new AABB(bounds[0], bounds[1]);
 
             if (prevBox == null) {
                 prevBox = box;
@@ -240,14 +234,14 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
                     return;
                 }
 
-                if (this.getWorld() != null && hasRegion && (prevBox.getLengthX() != box.getLengthX() || prevBox.getLengthY() != box.getLengthY() || prevBox.getLengthZ() != box.getLengthZ())) {
-                    ModUtils.playSound(world, ModSounds.LINK_SOUND, pos);
-                    PlayerEntity player = getPlayer();
+                if (this.getLevel() != null && hasRegion && (prevBox.getXsize() != box.getXsize() || prevBox.getYsize() != box.getYsize() || prevBox.getZsize() != box.getZsize())) {
+                    ModUtils.playSound(level, ModSounds.LINK_SOUND, worldPosition);
+                    Player player = getPlayer();
                     if (player != null)
-                        player.sendMessage(Text.translatable("tdu.realigned").formatted(Formatting.DARK_AQUA), false);
-                    TemporalDisjunctionUnit.setRegionBounds(regionID, bounds[0], bounds[1], this.getWorld().getRegistryKey().getValue().toString());
-                } else if (!hasRegion && world instanceof ServerWorld && isRedstonePowered) {
-                    initRegion((ServerWorld) world);
+                        player.sendSystemMessage(Component.translatable("tdu.realigned").withStyle(ChatFormatting.DARK_AQUA));
+                    TemporalDisjunctionUnit.setRegionBounds(regionID, bounds[0], bounds[1], this.getLevel().dimension().identifier().toString());
+                } else if (!hasRegion && level instanceof ServerLevel && isRedstonePowered) {
+                    initRegion((ServerLevel) level);
                 }
             } finally {
                 prevBox = box;
@@ -259,14 +253,14 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
     }
 
     @Override
-    public void setSize(Vec3i size) {
-        super.setSize(size);
+    public void setStructureSize(Vec3i size) {
+        super.setStructureSize(size);
 
-        if (world == null) return;
+        if (level == null) return;
 
-        if (!this.world.isClient()) {
-            Vec3d[] bounds = calcBounds();
-            Box box = new Box(bounds[0], bounds[1]);
+        if (!this.level.isClientSide()) {
+            Vec3[] bounds = calcBounds();
+            AABB box = new AABB(bounds[0], bounds[1]);
 
             if (prevBox == null) {
                 prevBox = box;
@@ -277,14 +271,14 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
                     return;
                 }
 
-                if (this.getWorld() != null && hasRegion && (prevBox.getLengthX() != box.getLengthX() || prevBox.getLengthY() != box.getLengthY() || prevBox.getLengthZ() != box.getLengthZ())) {
-                    ModUtils.playSound(world, ModSounds.LINK_SOUND, pos);
-                    PlayerEntity player = getPlayer();
+                if (this.getLevel() != null && hasRegion && (prevBox.getXsize() != box.getXsize() || prevBox.getYsize() != box.getYsize() || prevBox.getZsize() != box.getZsize())) {
+                    ModUtils.playSound(level, ModSounds.LINK_SOUND, worldPosition);
+                    Player player = getPlayer();
                     if (player != null)
-                        player.sendMessage(Text.translatable("tdu.realigned").formatted(Formatting.DARK_AQUA), false);
-                    TemporalDisjunctionUnit.setRegionBounds(regionID, bounds[0], bounds[1], this.getWorld().getRegistryKey().getValue().toString());
-                } else if (!hasRegion && world instanceof ServerWorld && isRedstonePowered) {
-                    initRegion((ServerWorld) world);
+                        player.sendSystemMessage(Component.translatable("tdu.realigned").withStyle(ChatFormatting.DARK_AQUA));
+                    TemporalDisjunctionUnit.setRegionBounds(regionID, bounds[0], bounds[1], this.getLevel().dimension().identifier().toString());
+                } else if (!hasRegion && level instanceof ServerLevel && isRedstonePowered) {
+                    initRegion((ServerLevel) level);
                 }
             } finally {
                 prevBox = box;
@@ -299,14 +293,14 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
     public void setShowBoundingBox(boolean showBoundingBox) {
         super.setShowBoundingBox(showBoundingBox);
 
-        if (hasRegion && !this.world.isClient() && prevShowBoundingBox != showBoundingBox) {
-            ModUtils.playSound(world, ModSounds.LINK_SOUND, pos);
-            PlayerEntity player = getPlayer();
+        if (hasRegion && !this.level.isClientSide() && prevShowBoundingBox != showBoundingBox) {
+            ModUtils.playSound(level, ModSounds.LINK_SOUND, worldPosition);
+            Player player = getPlayer();
             if (player != null) {
                 if (showBoundingBox)
-                    player.sendMessage(Text.translatable("tdu.visualization_enabled").formatted(Formatting.DARK_AQUA), false);
+                    player.sendSystemMessage(Component.translatable("tdu.visualization_enabled").withStyle(ChatFormatting.DARK_AQUA));
                 else
-                    player.sendMessage(Text.translatable("tdu.visualization_disabled").formatted(Formatting.DARK_AQUA), false);
+                    player.sendSystemMessage(Component.translatable("tdu.visualization_disabled").withStyle(ChatFormatting.DARK_AQUA));
             }
 
             TemporalDisjunctionUnit.setRegionShowBoundingBox(regionID, showBoundingBox);
@@ -316,17 +310,17 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
     }
 
 
-    public void initRegion(ServerWorld serverWorld) {
-        Vec3d[] bounds = calcBounds();
+    public void initRegion(ServerLevel serverWorld) {
+        Vec3[] bounds = calcBounds();
 
         if (!hasRegion) {
-            String name = this.getTemplateName();
+            String name = this.getStructureName();
 
             if (name.length() == 0) {
                 name = "1.0";
             }
             float timeMultiplier = Float.parseFloat(name.substring(name.lastIndexOf(":") + 1));
-            Box box = new Box(bounds[0], bounds[1]);
+            AABB box = new AABB(bounds[0], bounds[1]);
 
             if (prevBox == null) {
                 prevBox = box;
@@ -339,15 +333,15 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
 
 
                 if (!validateBounds(box, true)) {
-                    ModUtils.playSound(getWorld(), ModSounds.ERROR_SOUND, this.getPos());
+                    ModUtils.playSound(getLevel(), ModSounds.ERROR_SOUND, this.getBlockPos());
                     return;
                 }
 
-                PlayerEntity player = getPlayer();
+                Player player = getPlayer();
                 if (player != null)
-                    player.sendMessage(Text.translatable("tdu.initialized", timeMultiplier).formatted(Formatting.DARK_AQUA), false);
-                ModUtils.playSound(world, ModSounds.REGISTER_SOUND, pos);
-                TemporalDisjunctionUnit.encapsulateRegionServer(bounds[0], bounds[1], timeMultiplier, serverWorld.getRegistryKey().getValue().toString(), regionID, shouldShowBoundingBox());
+                    player.sendSystemMessage(Component.translatable("tdu.initialized", timeMultiplier).withStyle(ChatFormatting.DARK_AQUA));
+                ModUtils.playSound(level, ModSounds.REGISTER_SOUND, worldPosition);
+                TemporalDisjunctionUnit.encapsulateRegionServer(bounds[0], bounds[1], timeMultiplier, serverWorld.dimension().identifier().toString(), regionID, getShowBoundingBox());
 
                 hasRegion = true;
             } finally {
@@ -360,14 +354,14 @@ public class TemporalDisjunctionUnitBlockEntity extends StructureBlockBlockEntit
 
     public void deInitRegion(boolean sendMessage) {
         if (sendMessage && hasRegion) {
-            PlayerEntity player = getPlayer();
+            Player player = getPlayer();
             if (player != null) {
-                player.sendMessage(Text.translatable("tdu.suspended").formatted(Formatting.DARK_AQUA), false);
+                player.sendSystemMessage(Component.translatable("tdu.suspended").withStyle(ChatFormatting.DARK_AQUA));
             }
         }
 
         if (hasRegion) {
-            ModUtils.playSound(world, ModSounds.ERROR_SOUND, pos);
+            ModUtils.playSound(level, ModSounds.ERROR_SOUND, worldPosition);
         }
         TemporalDisjunctionUnit.deEncapsulateRegionServer(regionID);
 

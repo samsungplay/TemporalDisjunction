@@ -1,20 +1,21 @@
 package com.infiniteplay.temporaldisjunction.mixin;
 
 
-import net.minecraft.entity.attribute.AttributeContainer;
-import net.minecraft.entity.attribute.DefaultAttributeContainer;
-import net.minecraft.entity.attribute.EntityAttribute;
-import net.minecraft.entity.attribute.EntityAttributeInstance;
-import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.core.Holder;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeMap;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 import java.util.Map;
 
-@Mixin(AttributeContainer.class)
+@Mixin(AttributeMap.class)
 public interface IAttributeContainer {
-    @Accessor
-    DefaultAttributeContainer getDefaultAttributes();
-    @Accessor
-    Map<RegistryEntry<EntityAttribute>, EntityAttributeInstance> getCustom();
+    @Accessor("supplier")
+    AttributeSupplier getDefaultAttributes();
+
+    @Accessor("attributes")
+    Map<Holder<Attribute>, AttributeInstance> getCustom();
 }

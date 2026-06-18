@@ -1,28 +1,28 @@
 package com.infiniteplay.temporaldisjunction;
 
-import net.fabricmc.fabric.api.datagen.v1.FabricDataOutput;
-import net.fabricmc.fabric.api.datagen.v1.provider.FabricBlockLootTableProvider;
-import net.minecraft.item.Items;
-import net.minecraft.loot.LootPool;
-import net.minecraft.loot.LootTable;
-import net.minecraft.loot.entry.ItemEntry;
-import net.minecraft.loot.provider.number.ConstantLootNumberProvider;
-import net.minecraft.loot.provider.number.UniformLootNumberProvider;
-import net.minecraft.registry.RegistryWrapper;
+import net.fabricmc.fabric.api.datagen.v1.FabricPackOutput;
+import net.fabricmc.fabric.api.datagen.v1.provider.FabricBlockLootSubProvider;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.world.level.storage.loot.LootPool;
+import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.level.storage.loot.entries.LootItem;
+import net.minecraft.world.level.storage.loot.providers.number.UniformGenerator;
 
 import java.util.concurrent.CompletableFuture;
 
-public class TemporalDisjunctionBlockLootProvider extends FabricBlockLootTableProvider {
-    protected TemporalDisjunctionBlockLootProvider(FabricDataOutput dataOutput, CompletableFuture<RegistryWrapper.WrapperLookup> registryLookup) {
-        super(dataOutput, registryLookup);
+public class TemporalDisjunctionBlockLootProvider extends FabricBlockLootSubProvider {
+
+
+    protected TemporalDisjunctionBlockLootProvider(FabricPackOutput packOutput, CompletableFuture<HolderLookup.Provider> registriesFuture) {
+        super(packOutput, registriesFuture);
     }
 
     @Override
     public void generate() {
-        addDrop(ModBlocks.TEMPORAL_BLOCK);
-        addDrop(ModBlocks.TEMPORAL_ORE, LootTable.builder().pool(addSurvivesExplosionCondition(ModItems.TEMPORAL_FRAGMENT, LootPool.builder()
-                .rolls(new UniformLootNumberProvider(new ConstantLootNumberProvider(1), new ConstantLootNumberProvider(3)))
-                .with(ItemEntry.builder(ModItems.TEMPORAL_FRAGMENT))))
+        dropSelf(ModBlocks.TEMPORAL_BLOCK);
+        add(ModBlocks.TEMPORAL_ORE, LootTable.lootTable().withPool(applyExplosionCondition(ModItems.TEMPORAL_FRAGMENT, LootPool.lootPool()
+                .setRolls(UniformGenerator.between(1, 3))
+                .add(LootItem.lootTableItem(ModItems.TEMPORAL_FRAGMENT))))
         );
     }
 }

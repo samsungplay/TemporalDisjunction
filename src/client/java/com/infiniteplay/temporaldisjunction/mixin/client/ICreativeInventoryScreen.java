@@ -1,13 +1,13 @@
 package com.infiniteplay.temporaldisjunction.mixin.client;
 
-import net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen;
-import net.minecraft.item.ItemGroup;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.world.item.CreativeModeTab;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-@Mixin(CreativeInventoryScreen.class)
+@Mixin(CreativeModeInventoryScreen.class)
 public interface ICreativeInventoryScreen {
 
-    @Invoker("setSelectedTab")
-    void invokeSetSelectedTab(ItemGroup group);
+    @Invoker("selectTab")
+    void invokeSetSelectedTab(CreativeModeTab group);
 }

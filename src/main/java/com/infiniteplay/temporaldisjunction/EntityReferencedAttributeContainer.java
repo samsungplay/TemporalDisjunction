@@ -2,19 +2,19 @@ package com.infiniteplay.temporaldisjunction;
 
 import com.infiniteplay.temporaldisjunction.mixin.IAttributeContainer;
 import com.infiniteplay.temporaldisjunction.mixin.IEntityAttributeInstance;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.attribute.AttributeContainer;
-import net.minecraft.entity.attribute.DefaultAttributeContainer;
-import net.minecraft.entity.attribute.EntityAttribute;
-import net.minecraft.entity.attribute.EntityAttributeInstance;
-import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.core.Holder;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeMap;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import org.jetbrains.annotations.Nullable;
 
-public class EntityReferencedAttributeContainer extends AttributeContainer {
+public class EntityReferencedAttributeContainer extends AttributeMap {
 
-    private Entity entity;
+    private final Entity entity;
 
-    public EntityReferencedAttributeContainer(DefaultAttributeContainer defaultAttributes, Entity entity) {
+    public EntityReferencedAttributeContainer(AttributeSupplier defaultAttributes, Entity entity) {
         super(defaultAttributes);
         this.entity = entity;
     }
@@ -23,34 +23,28 @@ public class EntityReferencedAttributeContainer extends AttributeContainer {
         return entity;
     }
 
-
     @Override
-    public @Nullable EntityAttributeInstance getCustomInstance(RegistryEntry<EntityAttribute> attribute) {
-        EntityAttributeInstance instance =
+    public @Nullable AttributeInstance getInstance(Holder<Attribute> attribute) {
+        return ((IAttributeContainer) this).getCustom().computeIfAbsent(attribute, key -> {
+            AttributeInstance instanceInit = ((IAttributeContainer) this).getDefaultAttributes().createInstance(this::updateTrackedStatus, key);
+            if (instanceInit == null) {
+                return null;
+            }
 
-                ((IAttributeContainer) this).getCustom().computeIfAbsent(attribute, (attributex) -> {
-
-                    EntityAttributeInstance instanceInit = ((IAttributeContainer) this).getDefaultAttributes().createOverride(this::updateTrackedStatus, attributex);
-
-
-                    if (instanceInit == null) return instanceInit;
-
-                    EntityAttributeInstance instance1 = new EntityReferencedEntityAttributeInstance(instanceInit.getAttribute(), ((IEntityAttributeInstance) instanceInit).getUpdateCallback(), this.entity);
-
-                    instance1.setFrom(instanceInit);
-
-                    return instance1;
-                });
-
-
-        return instance;
+            AttributeInstance instance = new EntityReferencedEntityAttributeInstance(
+                    instanceInit.getAttribute(),
+                    ((IEntityAttributeInstance) instanceInit).getUpdateCallback(),
+                    this.entity
+            );
+            instance.replaceFrom(instanceInit);
+            return instance;
+        });
     }
 
-    public void updateTrackedStatus(EntityAttributeInstance instance) {
-        this.getPendingUpdate().add(instance);
-        if (((EntityAttribute) instance.getAttribute().value()).isTracked()) {
-            this.getTracked().add(instance);
+    public void updateTrackedStatus(AttributeInstance instance) {
+        this.getAttributesToUpdate().add(instance);
+        if (instance.getAttribute().value().isClientSyncable()) {
+            this.getAttributesToSync().add(instance);
         }
-
     }
 }

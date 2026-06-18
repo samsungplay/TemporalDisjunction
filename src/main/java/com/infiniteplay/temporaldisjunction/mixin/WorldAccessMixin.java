@@ -1,63 +1,71 @@
 package com.infiniteplay.temporaldisjunction.mixin;
 
-
 import com.infiniteplay.temporaldisjunction.DisjunctionField;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnit;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.*;
-import net.minecraft.world.tick.OrderedTick;
-import net.minecraft.world.tick.ScheduledTickView;
-import net.minecraft.world.tick.TickPriority;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.ticks.ScheduledTick;
+import net.minecraft.world.ticks.TickPriority;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(WorldAccess.class)
-public interface WorldAccessMixin extends RegistryWorldView, WorldView, ScheduledTickView {
+@Mixin(LevelAccessor.class)
+public interface WorldAccessMixin {
     @Shadow
-    public abstract WorldProperties getLevelProperties();
+    long nextSubTickCount();
 
-    @Shadow
-    public abstract long getTickOrder();
-
-    @Inject(at = @At(value = "HEAD"), method = "createOrderedTick(Lnet/minecraft/util/math/BlockPos;Ljava/lang/Object;I)Lnet/minecraft/world/tick/OrderedTick;", cancellable = true)
-    private <T> void onCreateOrderedTick(BlockPos pos, T type, int delay, CallbackInfoReturnable<OrderedTick> info) {
-        try {
-            String dimension = ((World) this).getRegistryKey().getValue().toString();
-            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(new Vec3d(pos.getX(), pos.getY(), pos.getZ()), dimension);
-            long time = this.getLevelProperties().getTime();
-            long originalDelay = delay;
-            if (region != null) {
-                delay = region.isRewind ? 1000000 : (int) (delay / region.getTimeMultiplier());
-                OrderedTick<T> orderedTick = new OrderedTick<T>(type, pos, time + (long) delay, this.getTickOrder());
-                region.saveOrderedTick(originalDelay, orderedTick);
-                info.setReturnValue(orderedTick);
-            }
-
-        } catch (Exception e) {
-
-        }
+    @Inject(at = @At("HEAD"), method = "createTick(Lnet/minecraft/core/BlockPos;Ljava/lang/Object;I)Lnet/minecraft/world/ticks/ScheduledTick;", cancellable = true)
+    private <T> void onCreateScheduledTick(BlockPos pos, T type, int delay, CallbackInfoReturnable<ScheduledTick<T>> info) {
+        temporaldisjunction$createRegionTick(pos, type, delay, TickPriority.NORMAL, info);
     }
 
-    @Inject(at = @At(value = "HEAD"), method = "createOrderedTick(Lnet/minecraft/util/math/BlockPos;Ljava/lang/Object;ILnet/minecraft/world/tick/TickPriority;)Lnet/minecraft/world/tick/OrderedTick;", cancellable = true)
-    private <T> void onCreateOrderedTick2(BlockPos pos, T type, int delay, TickPriority priority, CallbackInfoReturnable<OrderedTick<T>> info) {
-        try {
-            String dimension = ((World) this).getRegistryKey().getValue().toString();
-            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(new Vec3d(pos.getX(), pos.getY(), pos.getZ()), dimension);
-            long time = this.getLevelProperties().getTime();
-            long originalDelay = delay;
-            if (region != null) {
-                delay = region.isRewind ? 1000000 : (int) (delay / region.getTimeMultiplier());
-                OrderedTick<T> orderedTick = new OrderedTick<T>(type, pos, time + (long) delay, this.getTickOrder());
-                region.saveOrderedTick(originalDelay, orderedTick);
-                info.setReturnValue(orderedTick);
-            }
+    @Inject(at = @At("HEAD"), method = "createTick(Lnet/minecraft/core/BlockPos;Ljava/lang/Object;ILnet/minecraft/world/ticks/TickPriority;)Lnet/minecraft/world/ticks/ScheduledTick;", cancellable = true)
+    private <T> void onCreateScheduledTick(BlockPos pos, T type, int delay, TickPriority priority, CallbackInfoReturnable<ScheduledTick<T>> info) {
+        temporaldisjunction$createRegionTick(pos, type, delay, priority, info);
+    }
 
-        } catch (Exception e) {
-
+    private <T> void temporaldisjunction$createRegionTick(
+            BlockPos pos,
+            T type,
+            int delay,
+            TickPriority priority,
+            CallbackInfoReturnable<ScheduledTick<T>> info
+    ) {
+        if (!((Object) this instanceof Level level)) {
+            return;
         }
+
+        String dimension = level.dimension().identifier().toString();
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(Vec3.atLowerCornerOf(pos), dimension);
+        if (region == null) {
+            return;
+        }
+
+        if (region.isRewind) {
+            info.setReturnValue(new ScheduledTick<>(
+                    type,
+                    pos,
+                    Long.MAX_VALUE,
+                    priority,
+                    this.nextSubTickCount()
+            ));
+            return;
+        }
+
+        int adjustedDelay = Math.max(1, (int) Math.ceil(delay / region.getTimeMultiplier()));
+        ScheduledTick<T> scheduledTick = new ScheduledTick<>(
+                type,
+                pos,
+                level.getGameTime() + adjustedDelay,
+                priority,
+                this.nextSubTickCount()
+        );
+        region.saveOrderedTick(delay, level.getGameTime(), region.getRawTimeMultiplier(), scheduledTick);
+        info.setReturnValue(scheduledTick);
     }
 }

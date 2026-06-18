@@ -2,16 +2,17 @@ package com.infiniteplay.temporaldisjunction.mixin.client;
 
 import com.infiniteplay.temporaldisjunction.*;
 import com.infiniteplay.temporaldisjunction.packets.WriteMemoryC2SPacket;
+import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.hud.InGameHud;
-import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.text.*;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,95 +21,99 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(InGameHud.class)
+@Mixin(Gui.class)
 public class InGameHudMixin {
 
 
     @Shadow
-    private @Nullable Text subtitle;
+    private @Nullable Component subtitle;
 
     @Shadow
-    private @Nullable Text title;
+    private @Nullable Component title;
 
     @Shadow
-    private int titleFadeInTicks;
+    private int titleFadeInTime;
 
     @Shadow
-    private int titleRemainTicks;
+    private int titleTime;
 
     @Shadow
-    private int titleFadeOutTicks;
+    private int titleFadeOutTime;
 
     @Shadow
     @Final
-    private MinecraftClient client;
+    private Minecraft minecraft;
 
     @Shadow
-    private int overlayRemaining;
+    private int overlayMessageTime;
     @Shadow
-    private @Nullable Text overlayMessage;
-    @Shadow private int titleStayTicks;
+    private @Nullable Component overlayMessageString;
+    @Shadow private int titleStayTime;
     private boolean first = true;
 
-    private int originalTitleFadeInTicks, originalTitleFadeOutTicks, originalTitleStayTicks;
+    private int originalTitleFadeInTime, originalTitleFadeOutTime, originalTitleStayTime;
 
 
-    @Inject(at = @At(value = "HEAD"), method = "render")
-    private void onRender(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+    @Inject(at = @At(value = "HEAD"), method = "extractRenderState")
+    private void onExtractRenderState(GuiGraphicsExtractor extractor, DeltaTracker tickCounter, CallbackInfo ci) {
 
         if (first) {
-            originalTitleFadeInTicks = this.titleFadeInTicks;
-            originalTitleFadeOutTicks = this.titleFadeOutTicks;
-            originalTitleStayTicks = this.titleStayTicks;
+            originalTitleFadeInTime = this.titleFadeInTime;
+            originalTitleFadeOutTime = this.titleFadeOutTime;
+            originalTitleStayTime = this.titleStayTime;
             first = false;
         }
 
-        DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(client.player.getEntityPos());
+        if (minecraft.player == null) {
+            return;
+        }
 
+        DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(minecraft.player.position());
 
         if (region != null && region.isRewind) {
-            this.titleFadeInTicks = originalTitleFadeOutTicks;
-            this.titleFadeOutTicks = originalTitleFadeInTicks;
+            this.titleFadeInTime = originalTitleFadeOutTime;
+            this.titleFadeOutTime = originalTitleFadeInTime;
         } else {
-            this.titleFadeInTicks = originalTitleFadeInTicks;
-            this.titleFadeOutTicks = originalTitleFadeOutTicks;
+            this.titleFadeInTime = originalTitleFadeInTime;
+            this.titleFadeOutTime = originalTitleFadeOutTime;
         }
 
 
     }
 
-    @Inject(at = @At(value = "TAIL"), method = "setDefaultTitleFade")
-    private void onSetDefaultTitleFade(CallbackInfo info) {
+    @Inject(at = @At(value = "TAIL"), method = "resetTitleTimes")
+    private void onResetTitleTimes(CallbackInfo info) {
 
-        originalTitleFadeInTicks = this.titleFadeInTicks;
-        originalTitleFadeOutTicks = this.titleFadeOutTicks;
+        originalTitleFadeInTime = this.titleFadeInTime;
+        originalTitleFadeOutTime = this.titleFadeOutTime;
+        originalTitleStayTime = this.titleStayTime;
 
     }
 
 
-    @Inject(at=@At(value="HEAD"), method="setTitleTicks")
-    private void onSetTitleTicks(CallbackInfo info) {
+    @Inject(at=@At(value="HEAD"), method="setTimes")
+    private void onSetTimes(int fadeInTime, int stayTime, int fadeOutTime, CallbackInfo info) {
 
-        if(client.player == null || client.world == null) {
+        if(minecraft.player == null || minecraft.level == null) {
             return;
         }
 
 
-        PacketByteBuf buf = PacketByteBufs.create();
+        FriendlyByteBuf buf = createBuffer();
 
-        buf.writeString("titlefade");
+        buf.writeUtf("titlefade");
 
-        buf.writeString(client.world.getRegistryKey().getValue().toString());
+        buf.writeUtf(minecraft.level.dimension().identifier().toString());
 
-        buf.writeDouble(client.player.getEntityPos().x);
-        buf.writeDouble(client.player.getEntityPos().y);
-        buf.writeDouble(client.player.getEntityPos().z);
+        buf.writeDouble(minecraft.player.position().x);
+        buf.writeDouble(minecraft.player.position().y);
+        buf.writeDouble(minecraft.player.position().z);
 
-        buf.writeUuid(client.player.getUuid());
+        buf.writeUUID(minecraft.player.getUUID());
 
-        buf.writeInt(this.originalTitleFadeInTicks);
-        buf.writeInt(this.originalTitleFadeOutTicks);
-        buf.writeInt(this.originalTitleStayTicks);
+        buf.writeInt(this.originalTitleFadeInTime);
+        buf.writeInt(this.originalTitleFadeOutTime);
+        buf.writeInt(this.originalTitleStayTime);
 
 
         ClientPlayNetworking.send(new WriteMemoryC2SPacket(buf));
@@ -116,36 +121,36 @@ public class InGameHudMixin {
 
     }
 
-    @Inject(at = @At(value = "TAIL"), method = "setTitleTicks")
-    private void onSetTitleTicksEnd(int fadeInTicks, int remainTicks, int fadeOutTicks, CallbackInfo info) {
-        originalTitleFadeInTicks = fadeInTicks;
-        originalTitleFadeOutTicks = fadeOutTicks;
-        originalTitleStayTicks = remainTicks;
+    @Inject(at = @At(value = "TAIL"), method = "setTimes")
+    private void onSetTimesEnd(int fadeInTime, int stayTime, int fadeOutTime, CallbackInfo info) {
+        originalTitleFadeInTime = fadeInTime;
+        originalTitleFadeOutTime = fadeOutTime;
+        originalTitleStayTime = stayTime;
     }
 
     @Inject(at = @At(value = "HEAD"), method = "setSubtitle")
-    private void onSetSubTitle(Text subtitle, CallbackInfo info) {
+    private void onSetSubTitle(Component subtitle, CallbackInfo info) {
 
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player != null && client.world != null && this.subtitle != null) {
-            PacketByteBuf buf = PacketByteBufs.create();
+        Minecraft client = Minecraft.getInstance();
+        if (client.player != null && client.level != null && this.subtitle != null) {
+            FriendlyByteBuf buf = createBuffer();
 
-            buf.writeString("cleartitle");
+            buf.writeUtf("cleartitle");
 
-            buf.writeString(client.world.getRegistryKey().getValue().toString());
+            buf.writeUtf(client.level.dimension().identifier().toString());
 
-            buf.writeDouble(client.player.getEntityPos().x);
-            buf.writeDouble(client.player.getEntityPos().y);
-            buf.writeDouble(client.player.getEntityPos().z);
+            buf.writeDouble(client.player.position().x);
+            buf.writeDouble(client.player.position().y);
+            buf.writeDouble(client.player.position().z);
 
-            buf.writeUuid(client.player.getUuid());
+            buf.writeUUID(client.player.getUUID());
 
-            NbtCompound nbt = new NbtCompound();
+            CompoundTag nbt = new CompoundTag();
 
             if (title != null)
-                nbt.put("title", TextCodecs.CODEC, title);
-            nbt.put("subtitle", TextCodecs.CODEC, this.subtitle);
+                putComponent(nbt, "title", title);
+            putComponent(nbt, "subtitle", this.subtitle);
 
             buf.writeNbt(nbt);
 
@@ -157,28 +162,28 @@ public class InGameHudMixin {
     }
 
     @Inject(at = @At(value = "HEAD"), method = "setTitle")
-    private void onSetTitle(Text title, CallbackInfo info) {
+    private void onSetTitle(Component title, CallbackInfo info) {
 
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player != null && client.world != null && this.title != null) {
-            PacketByteBuf buf = PacketByteBufs.create();
+        Minecraft client = Minecraft.getInstance();
+        if (client.player != null && client.level != null && this.title != null) {
+            FriendlyByteBuf buf = createBuffer();
 
-            buf.writeString("cleartitle");
+            buf.writeUtf("cleartitle");
 
-            buf.writeString(client.world.getRegistryKey().getValue().toString());
+            buf.writeUtf(client.level.dimension().identifier().toString());
 
-            buf.writeDouble(client.player.getEntityPos().x);
-            buf.writeDouble(client.player.getEntityPos().y);
-            buf.writeDouble(client.player.getEntityPos().z);
+            buf.writeDouble(client.player.position().x);
+            buf.writeDouble(client.player.position().y);
+            buf.writeDouble(client.player.position().z);
 
-            buf.writeUuid(client.player.getUuid());
+            buf.writeUUID(client.player.getUUID());
 
 //            TemporalDisjunctionMod.LOGGER.info("settitle fired; " + title + " :: " + subtitle);
-            NbtCompound nbt = new NbtCompound();
-            nbt.put("title", TextCodecs.CODEC, this.title);
+            CompoundTag nbt = new CompoundTag();
+            putComponent(nbt, "title", this.title);
             if (subtitle != null)
-                nbt.put("subtitle", TextCodecs.CODEC, subtitle);
+                putComponent(nbt, "subtitle", subtitle);
 
             buf.writeNbt(nbt);
 
@@ -190,27 +195,27 @@ public class InGameHudMixin {
     }
 
     @Inject(at = @At(value = "HEAD"), method = "setOverlayMessage")
-    private void onSetOverLayMessage(Text overlayMessage, boolean tinted, CallbackInfo info) {
+    private void onSetOverLayMessage(Component overlayMessage, boolean tinted, CallbackInfo info) {
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player != null && client.world != null && this.overlayMessage != null) {
-            PacketByteBuf buf = PacketByteBufs.create();
+        Minecraft client = Minecraft.getInstance();
+        if (client.player != null && client.level != null && this.overlayMessageString != null) {
+            FriendlyByteBuf buf = createBuffer();
 
-            buf.writeString("clearoverlaymessage");
+            buf.writeUtf("clearoverlaymessage");
 
-            buf.writeString(client.world.getRegistryKey().getValue().toString());
+            buf.writeUtf(client.level.dimension().identifier().toString());
 
-            buf.writeDouble(client.player.getEntityPos().x);
-            buf.writeDouble(client.player.getEntityPos().y);
-            buf.writeDouble(client.player.getEntityPos().z);
+            buf.writeDouble(client.player.position().x);
+            buf.writeDouble(client.player.position().y);
+            buf.writeDouble(client.player.position().z);
 
-            buf.writeUuid(client.player.getUuid());
+            buf.writeUUID(client.player.getUUID());
 
-            NbtCompound nbt = new NbtCompound();
+            CompoundTag nbt = new CompoundTag();
 
 
 //            TemporalDisjunctionMod.LOGGER.info("Set overlay message");
-            nbt.put("overlayMessage", TextCodecs.CODEC, this.overlayMessage);
+            putComponent(nbt, "overlayMessage", this.overlayMessageString);
 
             buf.writeNbt(nbt);
 
@@ -223,28 +228,28 @@ public class InGameHudMixin {
     @Inject(at = @At(value = "HEAD"), method = "tick()V")
     private void onTick(CallbackInfo info) {
 
-        int nextOverlayTick = this.overlayRemaining - 1;
+        int nextOverlayTick = this.overlayMessageTime - 1;
 
-        if (this.overlayRemaining > 0) {
+        if (this.overlayMessageTime > 0) {
             if (nextOverlayTick <= 0) {
 
-                MinecraftClient client = MinecraftClient.getInstance();
-                if (client.player != null && client.world != null) {
-                    PacketByteBuf buf = PacketByteBufs.create();
+                Minecraft client = Minecraft.getInstance();
+                if (client.player != null && client.level != null && overlayMessageString != null) {
+                    FriendlyByteBuf buf = createBuffer();
 
-                    buf.writeString("clearoverlaymessage");
+                    buf.writeUtf("clearoverlaymessage");
 
-                    buf.writeString(client.world.getRegistryKey().getValue().toString());
+                    buf.writeUtf(client.level.dimension().identifier().toString());
 
-                    buf.writeDouble(client.player.getEntityPos().x);
-                    buf.writeDouble(client.player.getEntityPos().y);
-                    buf.writeDouble(client.player.getEntityPos().z);
+                    buf.writeDouble(client.player.position().x);
+                    buf.writeDouble(client.player.position().y);
+                    buf.writeDouble(client.player.position().z);
 
-                    buf.writeUuid(client.player.getUuid());
+                    buf.writeUUID(client.player.getUUID());
 
-                    NbtCompound nbt = new NbtCompound();
+                    CompoundTag nbt = new CompoundTag();
 
-                    nbt.put("overlayMessage", TextCodecs.CODEC, overlayMessage);
+                    putComponent(nbt, "overlayMessage", overlayMessageString);
 
                     buf.writeNbt(nbt);
 
@@ -256,31 +261,31 @@ public class InGameHudMixin {
             }
         }
 
-        int nextTitleTick = this.titleRemainTicks - 1;
+        int nextTitleTick = this.titleTime - 1;
 
-        if (this.titleRemainTicks > 0) {
+        if (this.titleTime > 0) {
             if (nextTitleTick <= 0) {
 
-                MinecraftClient client = MinecraftClient.getInstance();
-                if (client.player != null && client.world != null) {
-                    PacketByteBuf buf = PacketByteBufs.create();
+                Minecraft client = Minecraft.getInstance();
+                if (client.player != null && client.level != null) {
+                    FriendlyByteBuf buf = createBuffer();
 
-                    buf.writeString("cleartitle");
+                    buf.writeUtf("cleartitle");
 
-                    buf.writeString(client.world.getRegistryKey().getValue().toString());
+                    buf.writeUtf(client.level.dimension().identifier().toString());
 
-                    buf.writeDouble(client.player.getEntityPos().x);
-                    buf.writeDouble(client.player.getEntityPos().y);
-                    buf.writeDouble(client.player.getEntityPos().z);
+                    buf.writeDouble(client.player.position().x);
+                    buf.writeDouble(client.player.position().y);
+                    buf.writeDouble(client.player.position().z);
 
-                    buf.writeUuid(client.player.getUuid());
+                    buf.writeUUID(client.player.getUUID());
 
 
-                    NbtCompound nbt = new NbtCompound();
+                    CompoundTag nbt = new CompoundTag();
                     if (title != null)
-                        nbt.put("title", TextCodecs.CODEC, title);
+                        putComponent(nbt, "title", title);
                     if (subtitle != null)
-                        nbt.put("subtitle", TextCodecs.CODEC, subtitle);
+                        putComponent(nbt, "subtitle", subtitle);
                     buf.writeNbt(nbt);
 
 //                    TemporalDisjunctionMod.LOGGER.info("title saved");
@@ -291,5 +296,15 @@ public class InGameHudMixin {
                 }
             }
         }
+    }
+
+    private static FriendlyByteBuf createBuffer() {
+        return new FriendlyByteBuf(Unpooled.buffer());
+    }
+
+    private static void putComponent(CompoundTag tag, String key, Component component) {
+        ComponentSerialization.CODEC.encodeStart(NbtOps.INSTANCE, component)
+                .result()
+                .ifPresent(encoded -> tag.put(key, encoded));
     }
 }

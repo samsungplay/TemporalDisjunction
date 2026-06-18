@@ -2,15 +2,15 @@ package com.infiniteplay.temporaldisjunction;
 
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.client.input.KeyInput;
-import net.minecraft.screen.ScreenTexts;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,13 +24,13 @@ public class RegistrySelectScreen extends Screen {
     private final Screen parent;
     private final List<Identifier> allEntries;
     private final Consumer<String> onSelect;
-    private final List<ButtonWidget> entryButtons = new ArrayList<>();
+    private final List<Button> entryButtons = new ArrayList<>();
     private final List<Identifier> filtered = new ArrayList<>();
-    private int scrollOffset = 0;
-    private TextFieldWidget filterField;
+    private int scrollOffset;
+    private EditBox filterField;
 
     public RegistrySelectScreen(Screen parent, List<Identifier> entries, Consumer<String> onSelect) {
-        super(Text.translatable("screen.temporaldisjunction.registry_select"));
+        super(Component.translatable("screen.temporaldisjunction.registry_select"));
         this.parent = parent;
         this.allEntries = entries;
         this.onSelect = onSelect;
@@ -38,95 +38,88 @@ public class RegistrySelectScreen extends Screen {
     }
 
     @Override
-    public boolean keyPressed(KeyInput input) {
+    public boolean keyPressed(KeyEvent input) {
         if (super.keyPressed(input)) {
             return true;
-        } else if (input.getKeycode() != 257 && input.getKeycode() != 335) {
-            return false;
-        } else {
+        }
+        if (input.key() == 257 || input.key() == 335) {
             this.done();
             return true;
         }
+        return false;
     }
 
     @Override
     protected void init() {
-        this.addDrawableChild(
-                ButtonWidget.builder(ScreenTexts.DONE, (button) -> this.done())
-                        .dimensions(this.width / 2 - 4 - 150, 210, 150, 20)
-                        .build()
-        );
-        this.addDrawableChild(
-                ButtonWidget.builder(ScreenTexts.CANCEL, (button) -> this.cancel())
-                        .dimensions(this.width / 2 + 4, 210, 150, 20)
-                        .build()
-        );
+        this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> this.done())
+                .bounds(this.width / 2 - 4 - 150, 210, 150, 20)
+                .build());
+        this.addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, button -> this.cancel())
+                .bounds(this.width / 2 + 4, 210, 150, 20)
+                .build());
 
-        this.filterField = new TextFieldWidget(this.textRenderer, this.width / 2 - 150, 30, 300, 20, Text.empty());
+        this.filterField = new EditBox(this.font, this.width / 2 - 150, 30, 300, 20, Component.empty());
         this.filterField.setMaxLength(256);
-        this.filterField.setChangedListener((text) -> updateFilter(text));
-        this.addDrawableChild(this.filterField);
+        this.filterField.setResponder(this::updateFilter);
+        this.addRenderableWidget(this.filterField);
 
         for (int i = 0; i < VISIBLE_ROWS; i++) {
-            ButtonWidget button = this.addDrawableChild(
-                    ButtonWidget.builder(Text.literal(""), (btn) -> {
-                        Identifier selected = Identifier.tryParse(btn.getMessage().getString());
-                        if (selected != null) {
-                            onSelect.accept(selected.toString());
-                        }
-                        this.client.setScreen(parent);
-                    }).dimensions(0, 0, 300, 20).build()
-            );
-            entryButtons.add(button);
+            Button button = this.addRenderableWidget(Button.builder(Component.empty(), btn -> {
+                Identifier selected = Identifier.tryParse(btn.getMessage().getString());
+                if (selected != null) {
+                    this.onSelect.accept(selected.toString());
+                }
+                this.minecraft.setScreen(this.parent);
+            }).bounds(0, 0, 300, 20).build());
+            this.entryButtons.add(button);
         }
 
-        updateButtons();
-        this.setInitialFocus(filterField);
+        this.updateButtons();
+        this.setInitialFocus(this.filterField);
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        context.drawCenteredTextWithShadow(textRenderer, this.title, this.width / 2, 10, -1);
-        super.render(context, mouseX, mouseY, delta);
+    public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float delta) {
+        extractor.centeredText(this.font, this.title, this.width / 2, 10, -1);
+        super.extractRenderState(extractor, mouseX, mouseY, delta);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double amount) {
-        int maxScroll = Math.max(0, filtered.size() - VISIBLE_ROWS);
+        int maxScroll = Math.max(0, this.filtered.size() - VISIBLE_ROWS);
         if (amount > 0) {
-            scrollOffset = Math.max(0, scrollOffset - 1);
+            this.scrollOffset = Math.max(0, this.scrollOffset - 1);
         } else if (amount < 0) {
-            scrollOffset = Math.min(maxScroll, scrollOffset + 1);
+            this.scrollOffset = Math.min(maxScroll, this.scrollOffset + 1);
         }
-        updateButtons();
+        this.updateButtons();
         return true;
     }
 
-
     private void updateFilter(String text) {
-        filtered.clear();
+        this.filtered.clear();
         if (text == null || text.isBlank()) {
-            filtered.addAll(allEntries);
+            this.filtered.addAll(this.allEntries);
         } else {
             String needle = text.toLowerCase();
-            for (Identifier id : allEntries) {
+            for (Identifier id : this.allEntries) {
                 if (id.toString().toLowerCase().contains(needle)) {
-                    filtered.add(id);
+                    this.filtered.add(id);
                 }
             }
         }
-        scrollOffset = MathHelper.clamp(scrollOffset, 0, Math.max(0, filtered.size() - VISIBLE_ROWS));
-        updateButtons();
+        this.scrollOffset = Mth.clamp(this.scrollOffset, 0, Math.max(0, this.filtered.size() - VISIBLE_ROWS));
+        this.updateButtons();
     }
 
     private void updateButtons() {
         int baseY = 60;
-        for (int i = 0; i < entryButtons.size(); i++) {
-            ButtonWidget button = entryButtons.get(i);
-            int index = scrollOffset + i;
-            if (index >= 0 && index < filtered.size()) {
-                Identifier id = filtered.get(index);
-                button.setMessage(Text.literal(id.toString()));
+        for (int i = 0; i < this.entryButtons.size(); i++) {
+            Button button = this.entryButtons.get(i);
+            int index = this.scrollOffset + i;
+            if (index >= 0 && index < this.filtered.size()) {
+                Identifier id = this.filtered.get(index);
+                button.setMessage(Component.literal(id.toString()));
                 button.setX(this.width / 2 - 150);
                 button.setY(baseY + i * ROW_HEIGHT);
                 button.visible = true;
@@ -139,10 +132,10 @@ public class RegistrySelectScreen extends Screen {
     }
 
     private void done() {
-        this.client.setScreen(parent);
+        this.minecraft.setScreen(this.parent);
     }
 
     private void cancel() {
-        this.client.setScreen(parent);
+        this.minecraft.setScreen(this.parent);
     }
 }

@@ -1,6 +1,6 @@
 package com.infiniteplay.temporaldisjunction;
 
-import net.minecraft.entity.LivingEntity;
+import net.minecraft.world.entity.LivingEntity;
 
 public final class BrainActivityContext {
     private static final ThreadLocal<LivingEntity> CURRENT = new ThreadLocal<>();

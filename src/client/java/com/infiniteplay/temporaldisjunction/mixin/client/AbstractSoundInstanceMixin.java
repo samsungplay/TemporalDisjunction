@@ -1,7 +1,7 @@
 package com.infiniteplay.temporaldisjunction.mixin.client;
 
-import net.minecraft.client.sound.AbstractSoundInstance;
-import net.minecraft.client.sound.Sound;
+import net.minecraft.client.resources.sounds.AbstractSoundInstance;
+import net.minecraft.client.resources.sounds.Sound;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;

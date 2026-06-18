@@ -1,25 +1,25 @@
 package com.infiniteplay.temporaldisjunction.packets;
 
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
 
-public record PlayerCloseScreenS2CPacket(byte[] bytes) implements CustomPayload, RawBytePacket  {
+public record PlayerCloseScreenS2CPacket(byte[] bytes) implements CustomPacketPayload, RawBytePacket  {
 
 
-    public static final Identifier ID_RAW = Identifier.of("quantum", "player_close_screen");
-    public static final Id<PlayerCloseScreenS2CPacket> ID = new Id<>(ID_RAW);
-    public static final PacketCodec<RegistryByteBuf, PlayerCloseScreenS2CPacket> CODEC =
-            PacketCodec.tuple(PacketCodecs.BYTE_ARRAY, PlayerCloseScreenS2CPacket::bytes, PlayerCloseScreenS2CPacket::new);
+    public static final Identifier ID_RAW = Identifier.parse("quantum:player_close_screen");
+    public static final Type<PlayerCloseScreenS2CPacket> ID = new Type<>(ID_RAW);
+    public static final StreamCodec<RegistryFriendlyByteBuf, PlayerCloseScreenS2CPacket> CODEC =
+            ByteBufCodecs.BYTE_ARRAY.map(PlayerCloseScreenS2CPacket::new, PlayerCloseScreenS2CPacket::bytes).cast();
 
-    public PlayerCloseScreenS2CPacket(PacketByteBuf buf) {
+    public PlayerCloseScreenS2CPacket(FriendlyByteBuf buf) {
         this(toByteArray(buf));
     }
 
-    private static byte[] toByteArray(PacketByteBuf buf) {
+    private static byte[] toByteArray(FriendlyByteBuf buf) {
         byte[] arr = new byte[buf.readableBytes()];
         buf.getBytes(0, arr);
         return arr;
@@ -27,7 +27,7 @@ public record PlayerCloseScreenS2CPacket(byte[] bytes) implements CustomPayload,
 
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

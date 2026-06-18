@@ -2,49 +2,45 @@ package com.infiniteplay.temporaldisjunction;
 
 import com.infiniteplay.temporaldisjunction.mixin.client.*;
 import com.infiniteplay.temporaldisjunction.packets.*;
-import com.mojang.brigadier.CommandDispatcher;
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
-import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.entity.StructureBlockBlockEntity;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.DeathScreen;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.particle.Particle;
-import net.minecraft.client.sound.*;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.command.CommandRegistryAccess;
-import net.minecraft.command.permission.Permission;
-import net.minecraft.command.permission.PermissionLevel;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.particle.ParticleEffect;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.registry.Registries;
-import net.minecraft.resource.featuretoggle.FeatureFlags;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.text.Text;
-import net.minecraft.util.*;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.DeathScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.resources.sounds.*;
+import net.minecraft.client.sounds.*;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.permissions.Permission;
+import net.minecraft.server.permissions.PermissionLevel;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.network.chat.Component;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Util;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.flag.FeatureFlags;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.StructureBlockEntity;
+import net.minecraft.world.phys.Vec3;
 
-import java.net.InetSocketAddress;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -53,18 +49,9 @@ import java.util.concurrent.ScheduledExecutorService;
 
 public class TemporalDisjunctionModClient implements ClientModInitializer {
 
-    public static Map<SoundInstance, Long> soundSeekMap = new HashMap<>();
-
-
-    public static Map<SoundInstance, long[]> soundRewindPointsMap = new HashMap<>();
-
-    public static Map<SoundInstance, long[]> soundForwardPointsMap = new HashMap<>();
     public static ScheduledExecutorService packetExecutor = Executors.newScheduledThreadPool(8);
 
     public static String currentServerAddress = "localhost";
-
-    public static Map<SoundInstance, Boolean> loopingSoundPrevIsRewindMap = new ConcurrentHashMap<>();
-
 
     public static float MAX_TIME_MULTIPLIER_MAGNITUDE = 5.0f;
 
@@ -73,34 +60,32 @@ public class TemporalDisjunctionModClient implements ClientModInitializer {
     public void onInitializeClient() {
 
 
-        soundSeekMap = Collections.synchronizedMap(soundSeekMap);
-        soundRewindPointsMap = Collections.synchronizedMap(soundRewindPointsMap);
-        soundForwardPointsMap = Collections.synchronizedMap(soundForwardPointsMap);
+        ClientTickEvents.END_CLIENT_TICK.register(ClientRewindSoundManager::tick);
 
         ItemTooltipCallback.EVENT.register(((itemStack, tooltipContext, tooltipType, list) -> {
-            if (itemStack.isOf(ModItems.MTDU)) {
-                list.add(Text.translatable("screen.temporaldisjunction.mtdu").formatted(Formatting.DARK_AQUA));
-                list.add(Text.translatable("itemtooltip.temporaldisjunction.mtdu_config_line_1").formatted(Formatting.GOLD));
-                list.add(Text.translatable("itemtooltip.temporaldisjunction.mtdu_config_line_2").formatted(Formatting.GOLD));
-                list.add(Text.translatable("itemtooltip.temporaldisjunction.permanent_temporal_insulation").formatted(Formatting.GRAY));
-            } else if (itemStack.isOf(ModItems.TEMPORAL_INSULATOR_HELMET)) {
-                list.add(Text.translatable("itemtooltip.temporaldisjunction.permanent_temporal_insulation").formatted(Formatting.GRAY));
-            } else if (itemStack.isOf(ModItems.TEMPORAL_INSULATOR_CHESTPLATE)) {
-                list.add(Text.translatable("itemtooltip.temporaldisjunction.permanent_temporal_insulation").formatted(Formatting.GRAY));
-            } else if (itemStack.isOf(ModItems.TEMPORAL_INSULATOR_LEGGINGS)) {
-                list.add(Text.translatable("itemtooltip.temporaldisjunction.permanent_temporal_insulation").formatted(Formatting.GRAY));
-            } else if (itemStack.isOf(ModItems.TEMPORAL_INSULATOR_BOOTS)) {
-                list.add(Text.translatable("itemtooltip.temporaldisjunction.permanent_temporal_insulation").formatted(Formatting.GRAY));
+            if (itemStack.is(ModItems.MTDU)) {
+                list.add(Component.translatable("screen.temporaldisjunction.mtdu").withStyle(ChatFormatting.DARK_AQUA));
+                list.add(Component.translatable("itemtooltip.temporaldisjunction.mtdu_config_line_1").withStyle(ChatFormatting.GOLD));
+                list.add(Component.translatable("itemtooltip.temporaldisjunction.mtdu_config_line_2").withStyle(ChatFormatting.GOLD));
+                list.add(Component.translatable("itemtooltip.temporaldisjunction.permanent_temporal_insulation").withStyle(ChatFormatting.GRAY));
+            } else if (itemStack.is(ModItems.TEMPORAL_INSULATOR_HELMET)) {
+                list.add(Component.translatable("itemtooltip.temporaldisjunction.permanent_temporal_insulation").withStyle(ChatFormatting.GRAY));
+            } else if (itemStack.is(ModItems.TEMPORAL_INSULATOR_CHESTPLATE)) {
+                list.add(Component.translatable("itemtooltip.temporaldisjunction.permanent_temporal_insulation").withStyle(ChatFormatting.GRAY));
+            } else if (itemStack.is(ModItems.TEMPORAL_INSULATOR_LEGGINGS)) {
+                list.add(Component.translatable("itemtooltip.temporaldisjunction.permanent_temporal_insulation").withStyle(ChatFormatting.GRAY));
+            } else if (itemStack.is(ModItems.TEMPORAL_INSULATOR_BOOTS)) {
+                list.add(Component.translatable("itemtooltip.temporaldisjunction.permanent_temporal_insulation").withStyle(ChatFormatting.GRAY));
             }
         }));
 
         UseItemCallback.EVENT.register((user, world, hand) -> {
 
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
 
-            ItemStack stack = user.getStackInHand(hand);
+            ItemStack stack = user.getItemInHand(hand);
 
-            if (client.player != null && stack.isOf(ModItems.MTDU) && hand == Hand.MAIN_HAND && user.getUuid().equals(client.player.getUuid())) {
+            if (client.player != null && stack.is(ModItems.MTDU) && hand == InteractionHand.MAIN_HAND && user.getUUID().equals(client.player.getUUID())) {
                 int slot = user.getInventory().getSelectedSlot();
                 int fieldExtensionLevel = EnchantmentUtils.getLevel(stack, ModEnchantmentEffects.FIELD_EXTENSION);
                 float maxFieldSize = EnchantmentUtils.getMaxFieldSize(fieldExtensionLevel);
@@ -108,8 +93,8 @@ public class TemporalDisjunctionModClient implements ClientModInitializer {
                 float minTimeMultiplier = EnchantmentUtils.getMinMultiplier(temporalIntensityLevel);
                 float maxTimeMultiplier = EnchantmentUtils.getMaxMultiplier(temporalIntensityLevel);
                 float timeMultiplier = stack.getOrDefault(ModComponents.TIME_MULTIPLIER, 1.0f);
-                BlockMirror mirror = BlockMirror.valueOf(stack.getOrDefault(ModComponents.MIRROR, "NONE"));
-                BlockRotation rotation = BlockRotation.valueOf(stack.getOrDefault(ModComponents.ROTATION, "NONE"));
+                Mirror mirror = Mirror.valueOf(stack.getOrDefault(ModComponents.MIRROR, "NONE"));
+                Rotation rotation = Rotation.valueOf(stack.getOrDefault(ModComponents.ROTATION, "NONE"));
                 boolean showBoundingBox = stack.getOrDefault(ModComponents.SHOW_BOUNDING_BOX, true);
                 BlockPos size = ModUtils.fromString(stack.getOrDefault(ModComponents.SIZE, "3@3@3"));
                 BlockPos offset = ModUtils.fromString(stack.getOrDefault(ModComponents.OFFSET, "0@0@0"));
@@ -134,43 +119,43 @@ public class TemporalDisjunctionModClient implements ClientModInitializer {
                 }
             }
 
-            return ActionResult.PASS;
+            return InteractionResult.PASS;
         });
 
 
-        WorldRenderEvents.BEFORE_TRANSLUCENT.register(context -> {
+        LevelRenderEvents.BEFORE_TRANSLUCENT_TERRAIN.register(context -> {
 
             for (String dimension : TemporalDisjunctionUnitClient.dimensionRegionsClientMap.keySet()) {
                 for (DisjunctionField field : TemporalDisjunctionUnitClient.dimensionRegionsClientMap.get(dimension).values()) {
                     if (!field.shouldShowBoundingBox) {
                         continue;
                     }
-                    Vec3d lowerBounds = field.getLowerBounds();
-                    Vec3d upperBounds = field.getUpperBounds();
-                    Vec3d camPos = context.gameRenderer().getCamera().getCameraPos();
-                    MatrixStack matrices = context.matrices();
+                    Vec3 lowerBounds = field.getLowerBounds();
+                    Vec3 upperBounds = field.getUpperBounds();
+                    Vec3 camPos = context.gameRenderer().getMainCamera().position();
+                    PoseStack matrices = context.poseStack();
 
-                    double minX = lowerBounds.getX() - camPos.x;
-                    double minY = lowerBounds.getY() - camPos.y;
-                    double minZ = lowerBounds.getZ() - camPos.z;
+                    double minX = lowerBounds.x - camPos.x;
+                    double minY = lowerBounds.y - camPos.y;
+                    double minZ = lowerBounds.z - camPos.z;
 
-                    double maxX = upperBounds.getX() + 1 - camPos.x;
-                    double maxY = upperBounds.getY() + 1 - camPos.y;
-                    double maxZ = upperBounds.getZ() + 1 - camPos.z;
+                    double maxX = upperBounds.x + 1 - camPos.x;
+                    double maxY = upperBounds.y + 1 - camPos.y;
+                    double maxZ = upperBounds.z + 1 - camPos.z;
 
                     float[] rgba = ModUtils.getRegionColorForTimeMultiplier(
                             field.getRawTimeMultiplier(), MAX_TIME_MULTIPLIER_MAGNITUDE, 0.5f
                     );
 
-                    matrices.push();
+                    matrices.pushPose();
 
                     float zFightingCounterOffset = 0.01f;
-                    float time = Util.getMeasuringTimeMs() / 1000.0f;
+                    float time = Util.getMillis() / 1000.0f;
 
                     // Base field volume.
                     TemporalRenderUtils.drawFilledCube(
                             matrices,
-                            context.consumers(),
+                            context.bufferSource(),
                             minX + zFightingCounterOffset,
                             minY + zFightingCounterOffset,
                             minZ + zFightingCounterOffset,
@@ -185,7 +170,7 @@ public class TemporalDisjunctionModClient implements ClientModInitializer {
 
                     // No extra effects; plain filled box only.
 
-                    matrices.pop();
+                    matrices.popPose();
 
                 }
             }
@@ -197,7 +182,7 @@ public class TemporalDisjunctionModClient implements ClientModInitializer {
 
         ClientPlayNetworking.registerGlobalReceiver(SlotS2CPacket.ID, (packet, context) -> {
 
-            PacketByteBuf buf = packet.asBuf();
+            FriendlyByteBuf buf = packet.asBuf();
             int slot = buf.readInt();
 
             context.client().player.getInventory().setSelectedSlot(slot);
@@ -206,45 +191,55 @@ public class TemporalDisjunctionModClient implements ClientModInitializer {
         });
 
         ClientPlayNetworking.registerGlobalReceiver(RegionUpdateQuickS2CPacket.ID, (packet, context) -> {
-            PacketByteBuf buf = packet.asBuf();
-            String id = buf.readString();
-            Vec3d lowerBounds = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
-            Vec3d upperBounds = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
+            FriendlyByteBuf buf = packet.asBuf();
+            String id = buf.readUtf();
+            Vec3 lowerBounds = new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble());
+            Vec3 upperBounds = new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble());
             TemporalDisjunctionUnitClient.updateRegionClientQuick(lowerBounds, upperBounds, id);
 
         });
 
         ClientPlayNetworking.registerGlobalReceiver(RegionUpdateS2CPacket.ID, (packet, context) -> {
 
-            PacketByteBuf buf = packet.asBuf();
+            FriendlyByteBuf buf = packet.asBuf();
 
-            String id = buf.readString();
-            Vec3d lowerBounds = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
-            Vec3d upperBounds = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
+            String id = buf.readUtf();
+            Vec3 lowerBounds = new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble());
+            Vec3 upperBounds = new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble());
             float timeMultiplier = buf.readFloat();
             boolean showBoundingBox = buf.readBoolean();
-            String newDimension = buf.readString();
+            String newDimension = buf.readUtf();
 
             TemporalDisjunctionUnitClient.updateRegionClient(lowerBounds, upperBounds, timeMultiplier, id, showBoundingBox, newDimension);
 
 
         });
 
+        ClientPlayNetworking.registerGlobalReceiver(RegionClockS2CPacket.ID, (packet, context) -> {
+            FriendlyByteBuf buf = packet.asBuf();
+            String id = buf.readUtf();
+            String dimension = buf.readUtf();
+            long time = buf.readLong();
+            long timeOfDay = buf.readLong();
+
+            TemporalDisjunctionUnitClient.updateRegionClockClient(id, dimension, time, timeOfDay);
+        });
+
 
         ClientPlayNetworking.registerGlobalReceiver(RegionEnqueueS2CPacket.ID, (packet, context) -> {
 
-            PacketByteBuf buf = packet.asBuf();
+            FriendlyByteBuf buf = packet.asBuf();
 
-            String id = buf.readString();
+            String id = buf.readUtf();
 
-            Vec3d lowerBounds = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
+            Vec3 lowerBounds = new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble());
 
-            Vec3d upperBounds = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
+            Vec3 upperBounds = new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble());
 
 
             float timeMultiplier = buf.readFloat();
 
-            String dimension = buf.readString();
+            String dimension = buf.readUtf();
 
             boolean isRewind = buf.readBoolean();
 
@@ -258,17 +253,17 @@ public class TemporalDisjunctionModClient implements ClientModInitializer {
 
         ClientPlayNetworking.registerGlobalReceiver(GlobalTimeConfigS2CPacket.ID, (packet, context) -> {
 
-            PacketByteBuf buf = packet.asBuf();
+            FriendlyByteBuf buf = packet.asBuf();
 
             MAX_TIME_MULTIPLIER_MAGNITUDE = buf.readFloat();
 
         });
 
         ClientPlayNetworking.registerGlobalReceiver(TDUBlockEntitySyncS2CPacket.ID, (packet, context) -> {
-            PacketByteBuf buf = packet.asBuf();
+            FriendlyByteBuf buf = packet.asBuf();
             BlockPos blockPos = buf.readBlockPos();
-            if (context.client() != null && context.client().world != null) {
-                BlockEntity blockEntity = context.client().world.getBlockEntity(blockPos);
+            if (context.client() != null && context.client().level != null) {
+                BlockEntity blockEntity = context.client().level.getBlockEntity(blockPos);
 
                 if (blockEntity instanceof TemporalDisjunctionUnitBlockEntity) {
                     System.out.println("Block entity found & edited!");
@@ -290,86 +285,37 @@ public class TemporalDisjunctionModClient implements ClientModInitializer {
         });
 
 
-        ClientPlayNetworking.registerGlobalReceiver(SoundS2CPacket.ID, (packet, context) -> {
+        ClientPlayNetworking.registerGlobalReceiver(RewindOneShotSoundS2CPacket.ID, (packet, context) ->
+                context.client().submit(() -> ClientRewindSoundManager.playOneShot(context.client(), packet)));
 
-
-            PacketByteBuf packetByteBuf = packet.asBuf();
-
-            Vec3d pos = new Vec3d(packetByteBuf.readDouble(), packetByteBuf.readDouble(), packetByteBuf.readDouble());
-
-            String soundClass = packetByteBuf.readString();
-
-
-            Identifier id = packetByteBuf.readIdentifier();
-            String soundCategory = packetByteBuf.readString();
-            float volume = packetByteBuf.readFloat();
-            float pitch = packetByteBuf.readFloat();
-            boolean repeat = packetByteBuf.readBoolean();
-            int repeatDelay = packetByteBuf.readInt();
-            String attenuationType = packetByteBuf.readString();
-            boolean looping = packetByteBuf.readBoolean();
-
-
-            long soundDurationRemaning = packetByteBuf.readLong();
-
-
-            SoundInstance sound = null;
-            if (soundClass.equals(PositionedSoundInstance.class.getName())) {
-                SoundCategory soundCategory1 = null;
-
-                try {
-                    soundCategory1 = SoundCategory.valueOf(soundCategory.toUpperCase());
-                } catch (IllegalArgumentException e) {
-
-                    soundCategory1 = SoundCategory.valueOf(soundCategory.toUpperCase() + "S");
-
-                }
-                sound = new PositionedSoundInstance(id, soundCategory1, volume, pitch, SoundInstance.createRandom(), repeat, repeatDelay, SoundInstance.AttenuationType.valueOf(attenuationType.toUpperCase()), pos.x, pos.y, pos.z, looping);
-
-
-            }
-
-
-            if (sound != null) {
-                SoundInstance finalSound = sound;
+        ClientPlayNetworking.registerGlobalReceiver(RewindLevelEventS2CPacket.ID, (packet, context) ->
                 context.client().submit(() -> {
-                    if (soundDurationRemaning > 0) {
-                        soundSeekMap.put(finalSound, soundDurationRemaning);
+                    if (context.client().level == null) {
+                        return;
                     }
+                    if (packet.global()) {
+                        context.client().level.globalLevelEvent(
+                                packet.levelEventId(), packet.position(), packet.data()
+                        );
+                    } else {
+                        context.client().level.levelEvent(
+                                null, packet.levelEventId(), packet.position(), packet.data()
+                        );
+                    }
+                }));
 
-                    MinecraftClient.getInstance().getSoundManager().play(finalSound);
-
-
-                });
-
-            }
-
-        });
+        ClientPlayNetworking.registerGlobalReceiver(RewindSoundSessionStartS2CPacket.ID, (packet, context) ->
+                context.client().submit(() -> ClientRewindSoundManager.startSession(context.client(), packet)));
+        ClientPlayNetworking.registerGlobalReceiver(RewindSoundSessionStopS2CPacket.ID, (packet, context) ->
+                context.client().submit(() -> ClientRewindSoundManager.stopSession(context.client(), packet.sessionId())));
+        ClientPlayNetworking.registerGlobalReceiver(RewindSoundSessionSeekS2CPacket.ID, (packet, context) ->
+                context.client().submit(() -> ClientRewindSoundManager.seekSession(context.client(), packet)));
 
         ClientPlayNetworking.registerGlobalReceiver(RegionDequeueS2CPacket.ID, (packet, context) -> {
 
-            String id = packet.asBuf().readString();
+            String id = packet.asBuf().readUtf();
 
             TemporalDisjunctionUnitClient.deEncapsulateRegionClient(id);
-
-
-        });
-
-
-        ClientPlayNetworking.registerGlobalReceiver(ParticleS2CPacket.ID, (packet, context) -> {
-            PacketByteBuf buf = packet.asBuf();
-
-            Vec3d pos = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
-
-
-            Vec3d velocity = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
-            NbtCompound nbt = buf.readNbt();
-            ParticleEffect particleEffect = nbt.get("data", ParticleTypes.TYPE_CODEC).get();
-            Particle particle = ((IParticleManager) context.client().particleManager).invokeCreateParticle(particleEffect, pos.x, pos.y, pos.z, velocity.x, velocity.y, velocity.z);
-            particle.setMaxAge(3);
-            context.client().submit(() -> {
-                context.client().particleManager.addParticle(particle);
-            });
 
 
         });
@@ -378,33 +324,33 @@ public class TemporalDisjunctionModClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(PlayerOpenClientScreenS2CPacket.ID, (packet, context) -> {
 
 
-            PacketByteBuf buf = packet.asBuf();
+            FriendlyByteBuf buf = packet.asBuf();
 
-            String screen = buf.readString();
+            String screen = buf.readUtf();
 
             BlockPos blockPos = screen.equals("structureblock_screen") ? buf.readBlockPos() : null;
 
-            MinecraftClient client = context.client();
+            Minecraft client = context.client();
 
             client.submit(() -> {
 
-                if (client.player == null || client.world == null) {
+                if (client.player == null || client.level == null) {
                     return;
                 }
 
                 if (screen.equals("death_screen")) {
-                    client.setScreen(new DeathScreen(Text.literal("Test"), false, client.player));
+                    client.setScreen(new DeathScreen(Component.literal("Test"), false, client.player));
 
                 } else if (screen.equals("creativeinventory_screen")) {
-                    client.setScreen(new CreativeInventoryScreen(client.player, FeatureFlags.VANILLA_FEATURES, true));
+                    client.setScreen(new CreativeModeInventoryScreen(client.player, FeatureFlags.VANILLA_SET, true));
 
                 } else if (screen.equals("inventory_screen")) {
                     client.setScreen(new InventoryScreen(client.player));
 
                 } else if (blockPos != null) {
-                    BlockEntity blockEntity = client.world.getBlockEntity(blockPos);
-                    if (blockEntity instanceof StructureBlockBlockEntity) {
-                        client.player.openStructureBlockScreen((StructureBlockBlockEntity) blockEntity);
+                    BlockEntity blockEntity = client.level.getBlockEntity(blockPos);
+                    if (blockEntity instanceof StructureBlockEntity) {
+                        client.player.openStructureBlock((StructureBlockEntity) blockEntity);
                     }
 
                 }
@@ -423,15 +369,15 @@ public class TemporalDisjunctionModClient implements ClientModInitializer {
 
         ClientPlayNetworking.registerGlobalReceiver(PlayerHandSwingS2CPacket.ID, (packet, context) -> {
 
-            PacketByteBuf buf = packet.asBuf();
-            Hand hand = buf.readEnumConstant(Hand.class);
+            FriendlyByteBuf buf = packet.asBuf();
+            InteractionHand hand = buf.readEnum(InteractionHand.class);
 
             boolean bl = buf.readBoolean();
 
-            if (MinecraftClient.getInstance() != null && MinecraftClient.getInstance().player != null) {
-                ClientPlayerEntity player = MinecraftClient.getInstance().player;
+            if (Minecraft.getInstance() != null && Minecraft.getInstance().player != null) {
+                LocalPlayer player = Minecraft.getInstance().player;
 
-                player.swingHand(hand);
+                player.swing(hand);
 
             }
 
@@ -451,20 +397,20 @@ public class TemporalDisjunctionModClient implements ClientModInitializer {
 
         ClientPlayNetworking.registerGlobalReceiver(CreativeInventorySelectTabS2CPacket.ID, (packet, context) -> {
 
-            PacketByteBuf buf = packet.asBuf();
+            FriendlyByteBuf buf = packet.asBuf();
 
-            NbtCompound tab = buf.readNbt();
+            CompoundTag tab = buf.readNbt();
 
 
-            MinecraftClient client = context.client();
+            Minecraft client = context.client();
 
             if (client.player != null) {
                 client.submit(() -> {
 
-                    if (client.currentScreen instanceof CreativeInventoryScreen) {
+                    if (client.screen instanceof CreativeModeInventoryScreen) {
 
 
-                        ((ICreativeInventoryScreen) client.currentScreen).invokeSetSelectedTab(tab.get("itemGroup", Registries.ITEM_GROUP.getCodec()).get());
+                        ((ICreativeInventoryScreen) client.screen).invokeSetSelectedTab(tab.read("itemGroup", BuiltInRegistries.CREATIVE_MODE_TAB.byNameCodec()).get());
                     }
 
 
@@ -474,190 +420,71 @@ public class TemporalDisjunctionModClient implements ClientModInitializer {
 
         });
 
-        ClientCommandRegistrationCallback.EVENT.register(new ClientCommandRegistrationCallback() {
-            @Override
-            public void register(CommandDispatcher<FabricClientCommandSource> dispatcher, CommandRegistryAccess registryAccess) {
-
-                dispatcher.register(ClientCommandManager.literal("tempoClientStats").executes(context -> {
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            dispatcher.register(ClientCommands.literal("tempoClientStats").executes(context -> {
 
 
-                    try {
+                try {
 
-//					ServerPlayerEntity player = context.getSource().getPlayer();
+//					ServerPlayer player = context.getSource().getPlayer();
 //
 //					player.sendMessage(Text.literal("Engine total  size: " + Engine.size()), false);
 //
 
 //
-                        Permission.Level permission = new Permission.Level(PermissionLevel.fromLevel(2));
-                        if (context.getSource().getPlayer().getPermissions().hasPermission(permission)) {
+                    Permission permission = new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS);
+                    if (context.getSource().getPlayer().permissions().hasPermission(permission)) {
 
-                            ClientPlayerEntity player = context.getSource().getPlayer();
+                        LocalPlayer player = context.getSource().getPlayer();
 
-                            AbstractClientPlayerEntity otherPlayer = context.getSource().getWorld().getPlayers().stream().filter(player1 -> !player.getUuid().equals(player1.getUuid())).findFirst().orElse(null);
+                        AbstractClientPlayer otherPlayer = context.getSource().getLevel().players().stream().filter(player1 -> !player.getUUID().equals(player1.getUUID())).findFirst().orElse(null);
 
 //
-                            if (otherPlayer != null)
-                                context.getSource().sendFeedback(Text.literal("HMM: " + ((LivingEntityAccessor) otherPlayer).hasTemporalInsulation() + " " + TemporalDisjunctionUnitClient.isEntityImmune(otherPlayer)) );
+                        if (otherPlayer != null)
+                            context.getSource().sendFeedback(Component.literal("HMM: " + ((LivingEntityAccessor) otherPlayer).hasTemporalInsulation() + " " + TemporalDisjunctionUnitClient.isEntityImmune(otherPlayer)) );
 //
 //					player.sendMessage(Text.literal("Free memory, in megabytes: " + (double) (presumableFreeMemory / (1024 * 1024))), false);
 
-                            context.getSource().sendFeedback(Text.literal("Sound map size:" + TemporalDisjunctionMod.soundDurationMap.size()));
-                            context.getSource().sendFeedback(Text.literal("Sound map size 2:" + TemporalDisjunctionModClient.soundRewindPointsMap.size()));
+                        context.getSource().sendFeedback(Component.literal("Sound map size:" + TemporalDisjunctionMod.soundDurationMap.size()));
 //					context.getSource().sendFeedback(Text.literal("attributes" + attributeContainerMap.size() + " / " + attributeInstanceMap.size() ),false);
 //					context.getSource().sendFeedback(Text.literal("velocity " + entityVelocityMap.size()),false);
 //;
-                            context.getSource().sendFeedback(Text.literal("Sound map size 3: " + TemporalDisjunctionModClient.soundSeekMap.size()));
 //					context.getSource().sendFeedback(Text.literal("sound map "+ soundMap.size()),false);
-                            context.getSource().sendFeedback(Text.literal("Sound map size 4: " + TemporalDisjunctionModClient.soundForwardPointsMap.size()));
-                            context.getSource().sendFeedback(Text.literal("map 5:" + TemporalDisjunctionMod.entityVelocityMap.size()));
-                            context.getSource().sendFeedback(Text.literal("map 8:" + TemporalDisjunctionMod.attributeContainerMap.size()));
-                            context.getSource().sendFeedback(Text.literal("map 9:" + TemporalDisjunctionMod.attributeInstanceMap.size()));
-                            context.getSource().sendFeedback(Text.literal("map 10:" + RewindEngine.size()));
-                            context.getSource().sendFeedback(Text.literal("map 15: " + loopingSoundPrevIsRewindMap.size()));
-                            context.getSource().sendFeedback(Text.literal("Total Disjunction Field Indices (Client) " + TemporalDisjunctionUnitClient.clientIndex.size()));
+                        context.getSource().sendFeedback(Component.literal("map 5:" + TemporalDisjunctionMod.entityVelocityMap.size()));
+                        context.getSource().sendFeedback(Component.literal("map 8:" + TemporalDisjunctionMod.attributeContainerMap.size()));
+                        context.getSource().sendFeedback(Component.literal("map 9:" + TemporalDisjunctionMod.attributeInstanceMap.size()));
+                        context.getSource().sendFeedback(Component.literal("map 10:" + RewindEngine.size()));
+                        context.getSource().sendFeedback(Component.literal("Total Disjunction Field Indices (Client) " + TemporalDisjunctionUnitClient.clientIndex.size()));
+                        context.getSource().sendFeedback(Component.literal(
+                                "Reverse cache ready/preparing, missing assets, playback failures: "
+                                        + ReverseSoundCache.isReady() + "/"
+                                        + ReverseSoundCache.isPreparing() + ", "
+                                        + ClientRewindSoundManager.missingReverseAssets.sum() + ", "
+                                        + ClientRewindSoundManager.playbackFailures.sum()
+                        ));
 
-                            if (RewindEngine.latestMemoryBundle != null)
-                                context.getSource().sendFeedback(Text.literal("map 11 bundle type: " + RewindEngine.latestMemoryBundle.type.name()));
+                        if (RewindEngine.latestMemoryBundle != null)
+                            context.getSource().sendFeedback(Component.literal("map 11 bundle type: " + RewindEngine.latestMemoryBundle.type.name()));
 
 //
-                        } else {
-                            context.getSource().sendFeedback(Text.literal("Not enough permission to execute the command"));
+                    } else {
+                        context.getSource().sendFeedback(Component.literal("Not enough permission to execute the command"));
 
-                        }
-
-                    } catch (Exception e) {
-                        e.printStackTrace();
                     }
 
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
 
-                    return 1;
 
-                }));
-            }
+                return 1;
+            }));
         });
 
     }
 
-    public static final ExecutorService adjustSoundExecutor = Executors.newSingleThreadExecutor();
-
     public static void adjustSoundsIn(DisjunctionField region) {
-        adjustSoundExecutor.submit(() -> {
-
-
-            SoundSystem soundSystem = ((ISoundManager) MinecraftClient.getInstance().getSoundManager()).getSoundSystem();
-
-            Map<SoundInstance, Channel.SourceManager> sources = ((ISoundSystem) soundSystem).getSources();
-            List<SoundInstance> sourceSet = new ArrayList<>(sources.keySet());
-
-
-            for (int i = 0; i < sourceSet.size(); i++) {
-                SoundInstance soundInstance = sourceSet.get(i);
-
-
-                Vec3d pos = new Vec3d(soundInstance.getX(), soundInstance.getY(), soundInstance.getZ());
-
-
-                //adjust streamed sounds
-                if (region.contains(pos) && soundInstance.getCategory() != SoundCategory.MUSIC && soundInstance.getCategory() != SoundCategory.UI
-                        && soundInstance.getSound() != null && soundInstance.getSound().isStreamed()) {
-
-
-                    Sound sound = soundInstance.getSound();
-                    long[] forwardPoint = TemporalDisjunctionModClient.soundForwardPointsMap.getOrDefault(soundInstance, new long[]{
-                            -5L
-                    });
-                    long[] rewindPoint = TemporalDisjunctionModClient.soundRewindPointsMap.getOrDefault(soundInstance, new long[]{
-                            -5L
-                    });
-
-                    if (forwardPoint[0] != -5L) {
-                        long stopTime = Util.getMeasuringTimeMs();
-                        long forwardSeekPoint = forwardPoint[1];
-                        long forwardStartPoint = forwardPoint[0];
-                        long timePassed = stopTime - forwardStartPoint;
-                        float timeMultiplier = forwardPoint[2] / 1000.0f;
-                        long currentTime = forwardSeekPoint + (long) (timePassed * timeMultiplier);
-//                        TemporalDisjunctionMod.LOGGER.info("forwarding sound " + soundInstance.getId() + " stopped approximately at time(seconds offset)=" + (float) (currentTime) / 1000.0f + "!");
-                        TemporalDisjunctionModClient.soundForwardPointsMap.remove(soundInstance);
-
-                        sources.get(soundInstance).run((source) -> {
-                            AudioStream stream = ((ISource) source).getStream();
-                            boolean shouldSkipPlaying = false;
-
-                            if (stream instanceof OggAudioStream || stream instanceof RepeatingAudioStream) {
-                                try {
-                                    long fullTime = (long) (OggStreamDurationExtractor.getDuration(sound.getIdentifier(), (OggAudioStream) stream) * 1000);
-
-                                    if (currentTime < fullTime) {
-                                        soundSeekMap.put(soundInstance,
-                                                region.isRewind ? (fullTime - (currentTime % fullTime)) :
-                                                        currentTime);
-                                    } else {
-                                        shouldSkipPlaying = true;
-                                    }
-
-                                } catch (Exception e) {
-                                    e.printStackTrace();
-                                }
-
-                            }
-
-                            source.stop();
-
-
-                            if (!shouldSkipPlaying) {
-
-                                MinecraftClient.getInstance().getSoundManager().play(soundInstance);
-
-                            }
-
-                        });
-                    } else if (rewindPoint[0] != -5L) {
-                        long stopTime = Util.getMeasuringTimeMs();
-                        long rewindSeekPoint = rewindPoint[1]; //note that this is counted from backwards!
-                        long rewindStartPoint = rewindPoint[0];
-                        long timePassed = stopTime - rewindStartPoint;
-                        float timeMultiplier = rewindPoint[2] / 1000.0f;
-
-                        TemporalDisjunctionModClient.soundRewindPointsMap.remove(soundInstance);
-
-                        sources.get(soundInstance).run((source) -> {
-                            AudioStream stream = ((ISource) source).getStream();
-                            boolean shouldSkipPlaying = false;
-
-                            if (stream instanceof OggAudioStream || stream instanceof RepeatingAudioStream) {
-                                try {
-                                    long fullTime = (long) (OggStreamDurationExtractor.getDuration(sound.getIdentifier(), (OggAudioStream) stream) * 1000);
-                                    long currentTime = (fullTime - rewindSeekPoint) - (long) (timePassed * timeMultiplier);
-//                                    TemporalDisjunctionMod.LOGGER.info("rewinding sound " + soundInstance.getId() + " stopped approximately at time(seconds offset, calculated as if the sound was not rewinding)=" + (float) (currentTime) / 1000.0f + "!");
-                                    if (currentTime <= 0) {
-                                        shouldSkipPlaying = true;
-                                    } else {
-                                        soundSeekMap.put(soundInstance, region.isRewind ? (fullTime - (currentTime % fullTime)) :
-                                                currentTime);
-                                    }
-                                } catch (Exception e) {
-                                    throw new RuntimeException(e);
-                                }
-
-                            }
-
-                            source.stop();
-
-                            if (!shouldSkipPlaying) {
-                                MinecraftClient.getInstance().getSoundManager().play(soundInstance);
-
-                            }
-
-                        });
-                    }
-
-
-                }
-            }
-        });
-
+        ClientRewindSoundManager.onRegionChanged(region);
     }
 
 }

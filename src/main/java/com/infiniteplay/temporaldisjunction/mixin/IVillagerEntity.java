@@ -1,19 +1,46 @@
 package com.infiniteplay.temporaldisjunction.mixin;
 
-import net.minecraft.entity.passive.VillagerEntity;
-import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
 
-@Mixin(VillagerEntity.class)
+@Mixin(Villager.class)
 public interface IVillagerEntity {
 
-    @Invoker("beginTradeWith")
-    void invokeBeginTradeWith(PlayerEntity player);
+    @Invoker("setTradingPlayer")
+    void invokeBeginTradeWith(Player player);
 
-    @Accessor("gossipStartTime")
+    @Invoker("resetSpecialPrices")
+    void invokeResetSpecialPrices();
+
+    @Invoker("updateSpecialPrices")
+    void invokeUpdateSpecialPrices(Player player);
+
+    @Accessor("lastGossipTime")
     long getGossipStartTime();
+
+    @Accessor("lastGossipTime")
+    void setGossipStartTime(long time);
+
+    @Accessor("lastGossipDecayTime")
+    void setLastGossipDecayTime(long time);
+
+    @Accessor("updateMerchantTimer")
+    void setLevelUpTimer(int time);
+
+    @Accessor("increaseProfessionLevelOnUpdate")
+    void setLevelingUp(boolean levelingUp);
+
+    @Accessor("lastRestockGameTime")
+    void setLastRestockTime(long time);
+
+    @Accessor("numberOfRestocksToday")
+    void setRestocksToday(int count);
+
+    @Accessor("lastRestockCheckDay")
+    void setLastRestockCheckTime(long time);
 
 }

@@ -1,18 +1,18 @@
 package com.infiniteplay.temporaldisjunction.mixin.client;
 
 
-import net.minecraft.client.sound.AudioStream;
-import net.minecraft.client.sound.Source;
+import com.mojang.blaze3d.audio.Channel;
+import net.minecraft.client.sounds.AudioStream;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-@Mixin(Source.class)
+@Mixin(Channel.class)
 public interface ISource {
 
-    @Accessor
+    @Accessor("source")
     int getPointer();
 
-    @Accessor
+    @Accessor("stream")
     AudioStream getStream();
 
 

@@ -3,106 +3,131 @@ package com.infiniteplay.temporaldisjunction.mixin;
 import com.infiniteplay.temporaldisjunction.*;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.mojang.logging.LogUtils;
-import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
-import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.entity.*;
-import net.minecraft.entity.ai.brain.Brain;
-import net.minecraft.entity.attribute.*;
-import net.minecraft.entity.damage.DamageSource;
-import net.minecraft.entity.data.DataTracker;
-import net.minecraft.entity.data.TrackedData;
-import net.minecraft.entity.data.TrackedDataHandlerRegistry;
-import net.minecraft.entity.effect.StatusEffect;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.item.ItemStack;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.particle.ParticleEffect;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.storage.NbtWriteView;
-import net.minecraft.util.ErrorReporter;
-import net.minecraft.util.Hand;
-import net.minecraft.world.World;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.util.Util;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityEquipment;
+import net.minecraft.world.entity.EntityReference;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.NeutralMob;
+import net.minecraft.world.entity.ai.attributes.AttributeMap;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.TagValueOutput;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.*;
 
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin extends Entity implements LivingEntityAccessor {
-    @Shadow
-    public abstract Brain<?> getBrain();
-
     @Mutable
     @Shadow
     @Final
-    private AttributeContainer attributes;
+    private AttributeMap attributes;
 
     @Shadow
     @Final
     protected EntityEquipment equipment;
 
     @Shadow
-    @Final
-    private Map<RegistryEntry<StatusEffect>, StatusEffectInstance> activeStatusEffects;
+    public abstract boolean addEffect(MobEffectInstance effect);
 
     @Shadow
-    protected abstract void onStatusEffectUpgraded(StatusEffectInstance effect, boolean reapplyEffect, @Nullable Entity source);
+    public abstract boolean hasEffect(net.minecraft.core.Holder<MobEffect> effect);
 
     @Shadow
-    protected abstract void onStatusEffectsRemoved(Collection<StatusEffectInstance> effects);
+    public abstract Collection<MobEffectInstance> getActiveEffects();
 
     @Shadow
-    private boolean effectsChanged;
+    public abstract LivingEntity getLastHurtByMob();
 
     @Shadow
-    protected abstract void updatePotionVisibility();
+    public abstract int getLastHurtByMobTimestamp();
 
     @Shadow
-    protected abstract void updateGlowing();
+    public abstract void makePoofParticles();
 
-    @Shadow
-    @Final
-    private static TrackedData<List<ParticleEffect>> POTION_SWIRLS;
-
-    @Shadow
-    @Final
-    private static TrackedData<Boolean> POTION_SWIRLS_AMBIENT;
-
-    @Shadow
-    public abstract boolean addStatusEffect(StatusEffectInstance effect);
-
-    @Shadow
-    public abstract boolean hasStatusEffect(RegistryEntry<StatusEffect> effect);
-
-    public LivingEntityMixin(EntityType<?> type, World world) {
+    public LivingEntityMixin(EntityType<?> type, Level world) {
         super(type, world);
     }
 
     @Unique
     private int rewindDeathTime;
 
+    @Unique
+    private long rewindDeathClientStartMillis = Long.MIN_VALUE;
+
+    @Unique
+    private int rewindReviveTicks;
+
     @Override
     public int getRewindDeathTime() {
+        if (this.level().isClientSide()) {
+            if (rewindDeathClientStartMillis == Long.MIN_VALUE) {
+                return 0;
+            }
+
+            long elapsedMillis = Util.getMillis() - rewindDeathClientStartMillis;
+            if (elapsedMillis >= 20L * 50L) {
+                rewindDeathClientStartMillis = Long.MIN_VALUE;
+                rewindDeathTime = 0;
+                return 0;
+            }
+
+            int computed = (int) (elapsedMillis / 50L) + 1;
+            rewindDeathTime = computed;
+            return computed;
+        }
         return rewindDeathTime;
     }
 
     @Override
     public void setRewindDeathTime(int rewindDeathTime) {
         this.rewindDeathTime = rewindDeathTime;
+        if (this.level().isClientSide()) {
+            rewindDeathClientStartMillis = rewindDeathTime > 0 ? Util.getMillis() : Long.MIN_VALUE;
+        }
+    }
+
+    @Override
+    public void setRewindReviveTicks(int rewindReviveTicks) {
+        this.rewindReviveTicks = rewindReviveTicks;
+    }
+
+    @Override
+    public int getRewindReviveTicks() {
+        return rewindReviveTicks;
+    }
+
+    @Override
+    public void rewindStatusEffectDurations(long rewindStep) {
+        for (MobEffectInstance effect : this.getActiveEffects()) {
+            ((StatusEffectInstanceAccessor) effect).rewindDuration(rewindStep);
+        }
     }
 
 
     @ModifyExpressionValue(
-            method = "tickStatusEffects",
+            method = "tickEffects",
             at = @At(
                     value = "INVOKE",
                     target = "Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;"
@@ -115,7 +140,7 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
     }
 
     @ModifyExpressionValue(
-            method = "tickStatusEffects",
+            method = "tickEffects",
             at = @At(
                     value = "INVOKE",
                     target = "Ljava/util/Iterator;next()Ljava/lang/Object;", ordinal = 1)
@@ -125,17 +150,65 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
         return original;
     }
 
-    @Inject(method = "tickStatusEffects", at = @At("TAIL"))
+    @Inject(method = "tickEffects", at = @At("TAIL"))
     private void onTickStatusEffectsEnd(CallbackInfo ci) {
-        if (dataTracker.get(TEMPORAL_INSULATED) && !this.hasStatusEffect(ModStatusEffects.TEMPORAL_INSULATION)) {
-            dataTracker.set(TEMPORAL_INSULATED, false);
+        if (entityData.get(TEMPORAL_INSULATED) && !this.hasEffect(ModStatusEffects.TEMPORAL_INSULATION)) {
+            entityData.set(TEMPORAL_INSULATED, false);
         }
     }
 
-    @Inject(at = @At(value = "HEAD"), method = "handleStatus")
+    @Inject(method = "tickEffects", at = @At("HEAD"), cancellable = true)
+    private void temporaldisjunction$gateTickEffects(CallbackInfo ci) {
+        if (this.level().isClientSide()) {
+            return;
+        }
+
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(
+                this.position(),
+                this.level().dimension().identifier().toString()
+        );
+
+
+        if ( TemporalDisjunctionUnit.isEntityImmune(this)) {
+            if (!SharedRegionClockManager.getClock(1.0f).shouldRun()) {
+                ci.cancel();
+            }
+            return;
+        }
+
+        float timeMultiplier = region == null ? 1.0f : region.getTimeMultiplier();
+        if (!SharedRegionClockManager.getClock(timeMultiplier).shouldRun()) {
+            ci.cancel();
+            return;
+        }
+
+        if (region != null && region.isRewind) {
+            this.rewindStatusEffectDurations(region.time);
+            ci.cancel();
+        }
+    }
+
+    @Inject(at = @At(value = "HEAD"), method = "handleEntityEvent", cancellable = true)
     private void onHandleStatus(byte status, CallbackInfo ci) {
+        if (this.level().isClientSide() && rewindReviveTicks > 0 && (status == (byte) 3 || status == (byte) 60)) {
+            ci.cancel();
+            return;
+        }
+
         if (status == (byte) 127) {
+            ((ILivingEntity) (Object) this).setDeathTime(0);
+            ((ILivingEntity) (Object) this).temporaldisjunction$setHurtTime(0);
+            ((ILivingEntity) (Object) this).setDead(false);
+            if (this.level().isClientSide() && ((LivingEntity) (Object) this).getHealth() <= 0.0F) {
+                ((LivingEntity) (Object) this).setHealth(1.0F);
+            }
+            this.setPose(net.minecraft.world.entity.Pose.STANDING);
+            this.refreshDimensions();
+            if (this.level().isClientSide() && !((Object) this instanceof Player)) {
+                this.makePoofParticles();
+            }
             this.setRewindDeathTime(1);
+            this.setRewindReviveTicks(60);
         }
     }
 
@@ -154,7 +227,7 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
 
 
     @Override
-    public TrackedData<Boolean> getTemporalInsulationTrackedDataKey() {
+    public EntityDataAccessor<Boolean> getTemporalInsulationTrackedDataKey() {
         return TEMPORAL_INSULATED;
     }
 
@@ -163,16 +236,16 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
 
     @Override
     public boolean hasTemporalInsulation() {
-        return dataTracker.get(TEMPORAL_INSULATED);
+        return entityData.get(TEMPORAL_INSULATED);
     }
 
     @Unique
-    private static final TrackedData<Boolean> TEMPORAL_INSULATED =
-            DataTracker.registerData(LivingEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> TEMPORAL_INSULATED =
+            SynchedEntityData.defineId(LivingEntity.class, EntityDataSerializers.BOOLEAN);
 
-    @Inject(method = "initDataTracker", at = @At("HEAD"))
-    private void onInit(DataTracker.Builder builder, CallbackInfo ci) {
-        builder.add(TEMPORAL_INSULATED, false);
+    @Inject(method = "defineSynchedData", at = @At("HEAD"))
+    private void onInit(SynchedEntityData.Builder builder, CallbackInfo ci) {
+        builder.define(TEMPORAL_INSULATED, false);
     }
 
 
@@ -180,12 +253,21 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
     private void onTick(CallbackInfo ci) {
 
 
-        if (!this.getEntityWorld().isClient()) {
+        if (!this.level().isClientSide()) {
             if (isTemporalInsulatorSuitEquipped()) {
-                this.addStatusEffect(new StatusEffectInstance(ModStatusEffects.TEMPORAL_INSULATION, 20 * 3, 0, true, false));
+                this.addEffect(new MobEffectInstance(ModStatusEffects.TEMPORAL_INSULATION, 20 * 3, 0, true, false));
             }
         }
 
+        if (rewindReviveTicks > 0) {
+            rewindReviveTicks--;
+            ((ILivingEntity) (Object) this).setDeathTime(0);
+            ((ILivingEntity) (Object) this).temporaldisjunction$setHurtTime(0);
+            ((ILivingEntity) (Object) this).setDead(false);
+            if (((LivingEntity) (Object) this).getHealth() <= 0.0F) {
+                ((LivingEntity) (Object) this).setHealth(1.0F);
+            }
+        }
 
         if (rewindDeathTime > 0) {
             rewindDeathTime++;
@@ -195,46 +277,75 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
         }
     }
 
+    @Inject(method = "isDeadOrDying", at = @At("HEAD"), cancellable = true)
+    private void temporaldisjunction$keepRevivingEntityAlive(CallbackInfoReturnable<Boolean> cir) {
+        if (rewindReviveTicks > 0) {
+            cir.setReturnValue(false);
+        }
+    }
 
-    @Inject(at = @At(value = "HEAD"), method = "onDeath")
+    @Inject(method = "tickDeath", at = @At("HEAD"), cancellable = true)
+    private void temporaldisjunction$cancelDeathTickDuringRewindRevive(CallbackInfo ci) {
+        if (rewindReviveTicks > 0) {
+            ((ILivingEntity) (Object) this).setDeathTime(0);
+            ((ILivingEntity) (Object) this).setDead(false);
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "die", at = @At("HEAD"), cancellable = true)
+    private void temporaldisjunction$cancelDieDuringRewindRevive(DamageSource damageSource, CallbackInfo ci) {
+        if (rewindReviveTicks > 0) {
+            ((ILivingEntity) (Object) this).setDeathTime(0);
+            ((ILivingEntity) (Object) this).temporaldisjunction$setHurtTime(0);
+            ((ILivingEntity) (Object) this).setDead(false);
+            if (!this.level().isClientSide() && ((LivingEntity) (Object) this).getHealth() <= 0.0F) {
+                ((LivingEntity) (Object) this).setHealth(1.0F);
+            }
+            ci.cancel();
+        }
+    }
+
+
+    @Inject(at = @At(value = "HEAD"), method = "die")
     private void onDeath(DamageSource damageSource, CallbackInfo ci) {
 
 
-        if (getEntityWorld().isClient()) {
+        if (level().isClientSide()) {
             return;
         }
 
         Entity entity = this;
-        String dimension = this.getEntityWorld().getRegistryKey().getValue().toString();
+        String dimension = this.level().dimension().identifier().toString();
 
 
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(entity.getEntityPos(), dimension);
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(entity.position(), dimension);
 
 
         if (region == null || !region.isRewind) {
 
 
 //               //TemporalDisjunctionMod.LOGGER.info("Entity death: " + this.getType() + "," + this.getUuid());
-            long time = region == null ? this.getEntityWorld().getTime() : region.time;
+            long time = region == null ? this.level().getGameTime() : region.time;
 
-            NbtWriteView writeView = NbtWriteView.create(new ErrorReporter.Logging(this.getErrorReporterContext(), LogUtils.getLogger()), this.getRegistryManager());
+            TagValueOutput output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, this.registryAccess());
 
-            entity.writeData(writeView);
+            this.saveWithoutId(output);
 
 //            if (this.getType() == EntityType.PLAYER)
 //
 //                ExampleMod.log("entity destroyed(living); " + this.getType() + "," + writeView.getNbt());
 
-            MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.ENTITY_DESTROY, this.getUuid(), entity.getEntityWorld().getRegistryKey(),
-                    writeView
-                    , entity.getType(), entity.getEntityPos(), entity.getYaw(), entity.getPitch());
+            MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.ENTITY_DESTROY, this.getUUID(), entity.level().dimension(),
+                    output
+                    , entity.getType(), entity.position(), entity.getYRot(), entity.getXRot());
             ;
             RewindEngine.remember(dimension, time, memory);
 
 
-            TemporalDisjunctionMod.entityVelocityMap.remove(this.getUuid());
+            TemporalDisjunctionMod.entityVelocityMap.remove(this.getUUID());
 
-            UUID thisUUID = UUID.fromString(this.getUuidAsString());
+            UUID thisUUID = UUID.fromString(this.getStringUUID());
 
 //
             TemporalDisjunctionMod.attributeContainerMap.removeByValue(thisUUID);
@@ -246,35 +357,35 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
     }
 
     @Inject(at = @At(value = "TAIL"), method = "<init>")
-    private void onInit(EntityType<? extends LivingEntity> entityType, World world, CallbackInfo info) {
+    private void onInit(EntityType<? extends LivingEntity> entityType, Level world, CallbackInfo info) {
 
-        DefaultAttributeContainer defaultAttributeContainer = DefaultAttributeRegistry.get(entityType);
+        AttributeSupplier defaultAttributeContainer = DefaultAttributes.getSupplier(entityType);
 
 
-        AttributeContainer attributes1 = new EntityReferencedAttributeContainer(defaultAttributeContainer, this);
+        AttributeMap attributes1 = new EntityReferencedAttributeContainer(defaultAttributeContainer, this);
 
-        attributes1.setFrom(this.attributes);
+        attributes1.assignAllValues(this.attributes);
 
         this.attributes = attributes1;
 
     }
 
-    @Inject(at = @At(value = "HEAD"), method = "onStatusEffectApplied")
-    private void onStatusEffectApplied(StatusEffectInstance effect, @Nullable Entity source, CallbackInfo info) {
+    @Inject(at = @At(value = "HEAD"), method = "onEffectAdded")
+    private void onStatusEffectApplied(MobEffectInstance effect, @Nullable Entity source, CallbackInfo info) {
 
-        if (effect.getEffectType() == ModStatusEffects.TEMPORAL_INSULATION) {
-            dataTracker.set(TEMPORAL_INSULATED, true);
+        if (effect.is(ModStatusEffects.TEMPORAL_INSULATION)) {
+            entityData.set(TEMPORAL_INSULATED, true);
             return;
         }
 
 
-        if (!this.getEntityWorld().isClient()) {
-            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(getEntityPos(), this.getEntityWorld().getRegistryKey().getValue().toString());
+        if (!this.level().isClientSide()) {
+            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(position(), this.level().dimension().identifier().toString());
 
             if (region == null || !region.isRewind) {
-                long time = region == null ? this.getEntityWorld().getTime() : region.time;
-                MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.STATUS_EFFECT_UPDATE, this.getEntityWorld().getRegistryKey(), this.getUuid(), this.getEntityPos(), "apply", effect);
-                RewindEngine.remember(this.getEntityWorld().getRegistryKey().getValue().toString(), time, memory);
+                long time = region == null ? this.level().getGameTime() : region.time;
+                MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.STATUS_EFFECT_UPDATE, this.level().dimension(), this.getUUID(), this.position(), "apply", effect);
+                RewindEngine.remember(this.level().dimension().identifier().toString(), time, memory);
             }
 
         }
@@ -282,26 +393,25 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
     }
 
 
-    @Inject(at = @At(value = "HEAD"), method = "onStatusEffectsRemoved")
-    private void onStatusEffectRemoved(Collection<StatusEffectInstance> effects, CallbackInfo ci) {
+    @Inject(at = @At(value = "HEAD"), method = "onEffectsRemoved")
+    private void onStatusEffectRemoved(Collection<MobEffectInstance> effects, CallbackInfo ci) {
 
 
-
-        if (!this.getEntityWorld().isClient()) {
-            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(getEntityPos(), this.getEntityWorld().getRegistryKey().getValue().toString());
+        if (!this.level().isClientSide()) {
+            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(position(), this.level().dimension().identifier().toString());
 
             if (region == null || !region.isRewind) {
 
-                for (StatusEffectInstance effect : effects) {
+                for (MobEffectInstance effect : effects) {
 
-                    if (effect.getEffectType() == ModStatusEffects.TEMPORAL_INSULATION) {
-                        dataTracker.set(TEMPORAL_INSULATED, false);
+                    if (effect.is(ModStatusEffects.TEMPORAL_INSULATION)) {
+                        entityData.set(TEMPORAL_INSULATED, false);
                         continue;
                     }
 
-                    long time = region == null ? this.getEntityWorld().getTime() : region.time;
-                    MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.STATUS_EFFECT_UPDATE, this.getEntityWorld().getRegistryKey(), this.getUuid(), this.getEntityPos(), "remove", effect);
-                    RewindEngine.remember(this.getEntityWorld().getRegistryKey().getValue().toString(), time, memory);
+                    long time = region == null ? this.level().getGameTime() : region.time;
+                    MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.STATUS_EFFECT_UPDATE, this.level().dimension(), this.getUUID(), this.position(), "remove", effect);
+                    RewindEngine.remember(this.level().dimension().identifier().toString(), time, memory);
                 }
 
 
@@ -312,20 +422,20 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
     }
 
 
-    @Inject(at = @At(value = "HEAD"), method = "swingHand(Lnet/minecraft/util/Hand;Z)V")
-    private void onEntitySwingHand(Hand hand, boolean bl, CallbackInfo info) {
+    @Inject(at = @At(value = "HEAD"), method = "swing(Lnet/minecraft/world/InteractionHand;Z)V")
+    private void onEntitySwingHand(InteractionHand hand, boolean bl, CallbackInfo info) {
 
 
-        String dimension = this.getEntityWorld().getRegistryKey().getValue().toString();
+        String dimension = this.level().dimension().identifier().toString();
 
 
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.getEntityPos(), dimension);
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.position(), dimension);
 
 
-        if ((region == null || !region.isRewind) && !this.getEntityWorld().isClient()) {
+        if ((region == null || !region.isRewind) && !this.level().isClientSide()) {
 
-            long time = region == null ? this.getEntityWorld().getTime() : region.time;
-            MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.HAND_SWING, this.getUuid(), this.getEntityWorld().getRegistryKey(), this.getEntityPos(), hand, bl);
+            long time = region == null ? this.level().getGameTime() : region.time;
+            MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.HAND_SWING, this.getUUID(), this.level().dimension(), this.position(), hand, bl);
             ;
             RewindEngine.remember(dimension, time, memory);
 
@@ -334,20 +444,20 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
     }
 
 
-    @Inject(at = @At(value = "HEAD"), method = "applyDamage", cancellable = true)
-    private void onDamaged(ServerWorld world, DamageSource source, float amount, CallbackInfo info) {
+    @Inject(at = @At(value = "HEAD"), method = "actuallyHurt", cancellable = true)
+    private void onDamaged(ServerLevel world, DamageSource source, float amount, CallbackInfo info) {
 
-        String dimension = this.getEntityWorld().getRegistryKey().getValue().toString();
+        String dimension = this.level().dimension().identifier().toString();
 
 
-        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.getEntityPos(), dimension);
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.position(), dimension);
 
 
         if (region == null || !region.isRewind) {
 
 
-            long time = region == null ? this.getEntityWorld().getTime() : region.time;
-            MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.ENTITY_DAMAGED, this.getUuid(), this.getEntityWorld().getRegistryKey(), this.getEntityPos());
+            long time = region == null ? this.level().getGameTime() : region.time;
+            MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.ENTITY_DAMAGED, this.getUUID(), this.level().dimension(), this.position());
             ;
             RewindEngine.remember(dimension, time, memory);
 
@@ -357,22 +467,55 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
 
     }
 
+    @Inject(at = @At("HEAD"), method = "setLastHurtByMob")
+    private void temporaldisjunction$rememberAggroSourceChange(LivingEntity attacker, CallbackInfo info) {
+        if (this.level().isClientSide() || RewindEngine.isReplaying() || !((Object) this instanceof Mob mob)) {
+            return;
+        }
 
-    @Inject(at = @At(value = "HEAD"), method = "equipStack")
+        LivingEntity oldLastHurtByMob = this.getLastHurtByMob();
+        String dimension = this.level().dimension().identifier().toString();
+        DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.position(), dimension);
+        if (region != null && region.isRewind) {
+            return;
+        }
+
+        NeutralMob neutralMob = mob instanceof NeutralMob neutral ? neutral : null;
+        EntityReference<LivingEntity> oldPersistentAngerTarget = neutralMob == null ? null : neutralMob.getPersistentAngerTarget();
+        long oldPersistentAngerEndTime = neutralMob == null ? 0L : neutralMob.getPersistentAngerEndTime();
+        LivingEntity oldTarget = mob.getTarget();
+        long time = region == null ? this.level().getGameTime() : region.time;
+
+        MemoryBundle memory = new MemoryBundle(
+                MemoryBundle.MemoryType.ENTITY_TARGET_UPDATE,
+                this.level().dimension(),
+                this.getUUID(),
+                this.position(),
+                oldTarget == null ? null : oldTarget.getUUID(),
+                oldLastHurtByMob == null ? null : oldLastHurtByMob.getUUID(),
+                oldPersistentAngerTarget,
+                oldPersistentAngerEndTime,
+                this.getLastHurtByMobTimestamp()
+        );
+        RewindEngine.remember(dimension, time, memory);
+    }
+
+
+    @Inject(at = @At(value = "HEAD"), method = "setItemSlot")
     private void onEntityEquip(EquipmentSlot slot, ItemStack stack, CallbackInfo info) {
 
 
-        if (!this.getEntityWorld().isClient() && this.getType() != EntityType.PLAYER) {
-            String dimension = this.getEntityWorld().getRegistryKey().getValue().toString();
+        if (!this.level().isClientSide() && this.getType() != EntityType.PLAYER) {
+            String dimension = this.level().dimension().identifier().toString();
 
-            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.getEntityPos(), dimension);
+            DisjunctionField region = TemporalDisjunctionUnit.getDisjunctionFieldOf(this.position(), dimension);
 
             if (region == null || !region.isRewind) {
 
                 ItemStack oldStack = this.equipment.get(slot);
 
-                long time = region == null ? this.getEntityWorld().getTime() : region.time;
-                MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.ENTITY_EQUIP, this.getUuid(), this.getEntityWorld().getRegistryKey(), this.getEntityPos(), slot, oldStack == null ? ItemStack.EMPTY : oldStack);
+                long time = region == null ? this.level().getGameTime() : region.time;
+                MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.ENTITY_EQUIP, this.getUUID(), this.level().dimension(), this.position(), slot, oldStack == null ? ItemStack.EMPTY : oldStack);
                 ;
                 RewindEngine.remember(dimension, time, memory);
 

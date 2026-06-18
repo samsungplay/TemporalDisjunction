@@ -1,25 +1,25 @@
 package com.infiniteplay.temporaldisjunction.packets;
 
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
 
-public record RegionEnqueueS2CPacket(byte[] bytes) implements CustomPayload, RawBytePacket  {
+public record RegionEnqueueS2CPacket(byte[] bytes) implements CustomPacketPayload, RawBytePacket  {
 
 
-    public static final Identifier ID_RAW = Identifier.of("quantum", "region_enqueue");
-    public static final Id<RegionEnqueueS2CPacket> ID = new Id<>(ID_RAW);
-    public static final PacketCodec<RegistryByteBuf, RegionEnqueueS2CPacket> CODEC =
-            PacketCodec.tuple(PacketCodecs.BYTE_ARRAY, RegionEnqueueS2CPacket::bytes, RegionEnqueueS2CPacket::new);
+    public static final Identifier ID_RAW = Identifier.parse("quantum:region_enqueue");
+    public static final Type<RegionEnqueueS2CPacket> ID = new Type<>(ID_RAW);
+    public static final StreamCodec<RegistryFriendlyByteBuf, RegionEnqueueS2CPacket> CODEC =
+            ByteBufCodecs.BYTE_ARRAY.map(RegionEnqueueS2CPacket::new, RegionEnqueueS2CPacket::bytes).cast();
 
-    public RegionEnqueueS2CPacket(PacketByteBuf buf) {
+    public RegionEnqueueS2CPacket(FriendlyByteBuf buf) {
         this(toByteArray(buf));
     }
 
-    private static byte[] toByteArray(PacketByteBuf buf) {
+    private static byte[] toByteArray(FriendlyByteBuf buf) {
         byte[] arr = new byte[buf.readableBytes()];
         buf.getBytes(0, arr);
         return arr;
@@ -27,7 +27,7 @@ public record RegionEnqueueS2CPacket(byte[] bytes) implements CustomPayload, Raw
 
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

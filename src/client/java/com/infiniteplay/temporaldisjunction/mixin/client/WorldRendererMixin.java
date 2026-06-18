@@ -6,13 +6,12 @@ import com.infiniteplay.temporaldisjunction.TemporalDisjunctionMod;
 import com.infiniteplay.temporaldisjunction.TemporalDisjunctionUnitClient;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.FrameGraphBuilder;
-import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.client.render.WorldRenderer;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.framegraph.FrameGraphBuilder;
+import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.LevelRenderer;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,12 +23,12 @@ import org.spongepowered.asm.mixin.injection.ModifyArgs;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
-@Mixin(WorldRenderer.class)
+@Mixin(LevelRenderer.class)
 public abstract class WorldRendererMixin {
 
     @Shadow
     @Final
-    private MinecraftClient client;
+    private Minecraft minecraft;
 
     @Shadow
     private int ticks;
@@ -42,9 +41,9 @@ public abstract class WorldRendererMixin {
 
     @Inject(method = "tick", at = @At(value = "HEAD"))
     private void onTickStart(Camera camera, CallbackInfo ci) {
-        ClientPlayerEntity player = client.player;
+        LocalPlayer player = minecraft.player;
         boolean shouldPlayerPosTick = player != null
-                && TemporalDisjunctionUnitClient.shouldTickClient(TemporalDisjunctionMod.currentRenderK, player.getEntityPos());
+                && TemporalDisjunctionUnitClient.shouldTickClient(TemporalDisjunctionMod.currentRenderK, player.position());
         boolean isPlayerImmune = player != null
                 && TemporalDisjunctionUnitClient.isPlayerImmune(player)
                 && TemporalDisjunctionMod.currentRenderK < TemporalDisjunctionMod.i;
@@ -62,28 +61,28 @@ public abstract class WorldRendererMixin {
             method = "tick",
             at = @At(
                     value = "FIELD",
-                    target = "Lnet/minecraft/client/render/WorldRenderer;ticks:I",
+                    target = "Lnet/minecraft/client/renderer/LevelRenderer;ticks:I",
                     opcode = Opcodes.PUTFIELD
             )
     )
-    private boolean redirectIncrementTicks(WorldRenderer instance, int value) {
+    private boolean redirectIncrementTicks(LevelRenderer instance, int value) {
         return shouldLocalTick.get();
     }
 
-    @Inject(method = "renderWeather", at = @At(value = "HEAD"))
+    @Inject(method = "addWeatherPass", at = @At(value = "HEAD"))
     private void onRenderWeatherHead(FrameGraphBuilder frameGraphBuilder, GpuBufferSlice gpuBufferSlice, CallbackInfo ci) {
-        ClientPlayerEntity player = client.player;
+        LocalPlayer player = minecraft.player;
         if (player == null) {
             return;
         }
-        DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(player.getEntityPos());
+        DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(player.position());
         if (region != null && region.isRewind) {
             this.ticks = -Math.abs(this.ticks);
             this.weatherTicksRewound = true;
         }
     }
 
-    @Inject(method = "renderWeather", at = @At(value = "RETURN"))
+    @Inject(method = "addWeatherPass", at = @At(value = "RETURN"))
     private void onRenderWeatherTail(FrameGraphBuilder frameGraphBuilder, GpuBufferSlice gpuBufferSlice, CallbackInfo ci) {
         if (this.weatherTicksRewound && this.ticks < 0) {
             this.ticks = Math.abs(this.ticks);
@@ -92,42 +91,42 @@ public abstract class WorldRendererMixin {
     }
 
     @ModifyArgs(
-            method = "render",
+            method = "extractLevel",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/WeatherRendering;buildPrecipitationPieces(Lnet/minecraft/world/World;IFLnet/minecraft/util/math/Vec3d;Lnet/minecraft/client/render/state/WeatherRenderState;)V"
+                    target = "Lnet/minecraft/client/renderer/WeatherEffectRenderer;extractRenderState(Lnet/minecraft/world/level/Level;IFLnet/minecraft/world/phys/Vec3;Lnet/minecraft/client/renderer/state/level/WeatherRenderState;)V"
             )
     )
     private void modifyWeatherTickProgress(Args args) {
-        ClientPlayerEntity player = client.player;
+        LocalPlayer player = minecraft.player;
         if (player == null) {
             return;
         }
-        DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(player.getEntityPos());
+        DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(player.position());
         if (region == null) {
             return;
         }
-        RenderTickCounter renderTickCounter = ((DisjunctionFieldClient) region).renderTickCounter;
-        args.set(2, renderTickCounter.getTickProgress(false));
+        DeltaTracker renderTickCounter = ((DisjunctionFieldClient) region).renderTickCounter;
+        args.set(2, renderTickCounter.getGameTimeDeltaPartialTick(false));
     }
 
     @ModifyArgs(
-            method = "render",
+            method = "extractLevel",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/WorldBorderRendering;updateRenderState(Lnet/minecraft/world/border/WorldBorder;FLnet/minecraft/util/math/Vec3d;DLnet/minecraft/client/render/state/WorldBorderRenderState;)V"
+                    target = "Lnet/minecraft/client/renderer/WorldBorderRenderer;extract(Lnet/minecraft/world/level/border/WorldBorder;FLnet/minecraft/world/phys/Vec3;DLnet/minecraft/client/renderer/state/level/WorldBorderRenderState;)V"
             )
     )
     private void modifyWorldBorderTickProgress(Args args) {
-        ClientPlayerEntity player = client.player;
+        LocalPlayer player = minecraft.player;
         if (player == null) {
             return;
         }
-        DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(player.getEntityPos());
+        DisjunctionField region = TemporalDisjunctionUnitClient.getDisjunctionFieldOfClient(player.position());
         if (region == null) {
             return;
         }
-        RenderTickCounter renderTickCounter = ((DisjunctionFieldClient) region).renderTickCounter;
-        args.set(1, renderTickCounter.getTickProgress(false));
+        DeltaTracker renderTickCounter = ((DisjunctionFieldClient) region).renderTickCounter;
+        args.set(1, renderTickCounter.getGameTimeDeltaPartialTick(false));
     }
 }

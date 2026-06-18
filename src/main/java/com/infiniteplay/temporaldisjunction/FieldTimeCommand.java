@@ -2,128 +2,132 @@ package com.infiniteplay.temporaldisjunction;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
-import net.minecraft.command.argument.MessageArgumentType;
-import net.minecraft.command.argument.TimeArgumentType;
-import net.minecraft.command.permission.Permission;
-import net.minecraft.command.permission.PermissionLevel;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-
-import static net.minecraft.server.command.CommandManager.*;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.TimeArgument;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 
 public class FieldTimeCommand {
 
-    private static void snapshotTimeOfDay(DisjunctionField field, ServerWorld world) {
-        MemoryBundle memory = new MemoryBundle(MemoryBundle.MemoryType.TIME_SKIP, world.getRegistryKey(), field.timeOfDay, field.id);
-        RewindEngine.remember(world.getRegistryKey().getValue().toString(), field.time, memory);
-        TemporalDisjunctionMod.LOGGER.info("Captured time skip memory for region " + field.id);
+    private static void snapshotTimeOfDay(CommandSourceStack source, DisjunctionField field) {
+        for (ServerLevel level : source.getServer().getAllLevels()) {
+            if (!level.dimension().identifier().toString().equals(field.dimension)) {
+                continue;
+            }
+
+            MemoryBundle memory = new MemoryBundle(
+                    MemoryBundle.MemoryType.TIME_SKIP,
+                    level.dimension(),
+                    field.timeOfDay,
+                    field.id
+            );
+            RewindEngine.remember(field.dimension, field.time, memory);
+            TemporalDisjunctionMod.LOGGER.info("Captured time skip memory for region " + field.id);
+            return;
+        }
     }
 
-    public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
-
-        Permission.Level permission = new Permission.Level(PermissionLevel.fromLevel(2));
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(
-                literal("fieldTime").requires(source -> source.getPermissions().hasPermission(permission))
-                        .then(literal("set")
-                                .then(literal("day")
-                                        .then(argument("name", MessageArgumentType.message())
+                Commands.literal("fieldTime").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.literal("set")
+                                .then(Commands.literal("day")
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> executeSet(
                                                         ctx.getSource(),
                                                         1000,
-                                                        MessageArgumentType.getMessage(ctx, "name").getString()
+                                                        StringArgumentType.getString(ctx, "name")
                                                 ))
                                         )
                                 )
-                                .then(literal("noon")
-                                        .then(argument("name", MessageArgumentType.message())
+                                .then(Commands.literal("noon")
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> executeSet(
                                                         ctx.getSource(),
                                                         6000,
-                                                        MessageArgumentType.getMessage(ctx, "name").getString()
+                                                        StringArgumentType.getString(ctx, "name")
                                                 ))
                                         )
                                 )
-                                .then(literal("night")
-                                        .then(argument("name", MessageArgumentType.message())
+                                .then(Commands.literal("night")
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> executeSet(
                                                         ctx.getSource(),
                                                         13000,
-                                                        MessageArgumentType.getMessage(ctx, "name").getString()
+                                                        StringArgumentType.getString(ctx, "name")
                                                 ))
                                         )
                                 )
-                                .then(literal("midnight")
-                                        .then(argument("name", MessageArgumentType.message())
+                                .then(Commands.literal("midnight")
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> executeSet(
                                                         ctx.getSource(),
                                                         18000,
-                                                        MessageArgumentType.getMessage(ctx, "name").getString()
+                                                        StringArgumentType.getString(ctx, "name")
                                                 ))
                                         )
                                 )
-                                .then(argument("time", TimeArgumentType.time())
-                                        .then(argument("name", MessageArgumentType.message())
+                                .then(Commands.argument("time", TimeArgument.time())
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> executeSet(
                                                         ctx.getSource(),
                                                         IntegerArgumentType.getInteger(ctx, "time"),
-                                                        MessageArgumentType.getMessage(ctx, "name").getString()
+                                                        StringArgumentType.getString(ctx, "name")
                                                 ))
                                         )
                                 )
                         )
-                        .then(literal("add")
-                                .then(argument("time", TimeArgumentType.time())
-                                        .then(argument("name", MessageArgumentType.message())
+                        .then(Commands.literal("add")
+                                .then(Commands.argument("time", TimeArgument.time())
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> executeAdd(
                                                         ctx.getSource(),
                                                         IntegerArgumentType.getInteger(ctx, "time"),
-                                                        MessageArgumentType.getMessage(ctx, "name").getString()
+                                                        StringArgumentType.getString(ctx, "name")
                                                 ))
                                         )
                                 )
                         )
-                        .then(literal("query")
-                                .then(literal("daytime")
-                                        .then(argument("name", MessageArgumentType.message())
+                        .then(Commands.literal("query")
+                                .then(Commands.literal("daytime")
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> executeQuery(
                                                         ctx.getSource(),
                                                         "daytime",
-                                                        MessageArgumentType.getMessage(ctx, "name").getString()
+                                                        StringArgumentType.getString(ctx, "name")
                                                 ))
                                         )
                                 )
-                                .then(literal("gametime")
-                                        .then(argument("name", MessageArgumentType.message())
+                                .then(Commands.literal("gametime")
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> executeQuery(
                                                         ctx.getSource(),
                                                         "gametime",
-                                                        MessageArgumentType.getMessage(ctx, "name").getString()
+                                                        StringArgumentType.getString(ctx, "name")
                                                 ))
                                         )
                                 )
-                                .then(literal("day")
-                                        .then(argument("name", MessageArgumentType.message())
+                                .then(Commands.literal("day")
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> executeQuery(
                                                         ctx.getSource(),
                                                         "day",
-                                                        MessageArgumentType.getMessage(ctx, "name").getString()
+                                                        StringArgumentType.getString(ctx, "name")
                                                 ))
                                         )
                                 )
                         )
         );
-
-
     }
 
     private static int getDayTime(DisjunctionField field) {
-        return (int) (field.timeOfDay % 24000L);
+        return (int) Math.floorMod(field.timeOfDay, 24000L);
     }
 
-    private static int executeQuery(ServerCommandSource source, String type, String fieldID) {
-
+    private static int executeQuery(CommandSourceStack source, String type, String fieldID) {
         DisjunctionField field = TemporalDisjunctionUnit.queryRegionServer(fieldID);
 
         if (field != null) {
@@ -131,47 +135,45 @@ public class FieldTimeCommand {
             if (type.equals("daytime")) {
                 time = getDayTime(field);
             } else if (type.equals("gametime")) {
-                time = (int) (field.time % 2147483647L);
+                time = (int) Math.floorMod(field.time, 2_147_483_647L);
             } else if (type.equals("day")) {
-                time = (int) (field.timeOfDay / 24000L % 2147483647L);
+                time = (int) Math.floorMod(field.timeOfDay / 24000L, 2_147_483_647L);
             } else {
                 time = 0;
             }
-            source.sendFeedback(() -> Text.translatable("command.temporaldisjunction.field_time_query", fieldID, time), false);
+            source.sendSuccess(() -> Component.translatable("command.temporaldisjunction.field_time_query", fieldID, time), false);
             return time;
-        } else {
-            source.sendFeedback(() -> Text.translatable("command.temporaldisjunction.field_id_missing", fieldID).formatted(Formatting.RED), false);
-            return 0;
         }
+
+        source.sendFailure(Component.translatable("command.temporaldisjunction.field_id_missing", fieldID).withStyle(ChatFormatting.RED));
+        return 0;
     }
 
-    public static int executeSet(ServerCommandSource source, int time, String fieldID) {
+    public static int executeSet(CommandSourceStack source, int time, String fieldID) {
         DisjunctionField field = TemporalDisjunctionUnit.queryRegionServer(fieldID);
 
         if (field != null) {
-            snapshotTimeOfDay(field, source.getWorld());
+            snapshotTimeOfDay(source, field);
             field.timeOfDay = time;
-            source.sendFeedback(() -> Text.translatable("command.temporaldisjunction.field_time_set", fieldID, time), false);
+            source.sendSuccess(() -> Component.translatable("command.temporaldisjunction.field_time_set", fieldID, time), false);
             return getDayTime(field);
-        } else {
-            source.sendFeedback(() -> Text.translatable("command.temporaldisjunction.field_id_missing", fieldID).formatted(Formatting.RED), false);
-            return 0;
         }
+
+        source.sendFailure(Component.translatable("command.temporaldisjunction.field_id_missing", fieldID).withStyle(ChatFormatting.RED));
+        return 0;
     }
 
-    public static int executeAdd(ServerCommandSource source, int time, String fieldID) {
-
+    public static int executeAdd(CommandSourceStack source, int time, String fieldID) {
         DisjunctionField field = TemporalDisjunctionUnit.queryRegionServer(fieldID);
         if (field != null) {
-            snapshotTimeOfDay(field, source.getWorld());
-            field.timeOfDay = field.timeOfDay + (long) time;
-            int i = getDayTime(field);
-            source.sendFeedback(() -> Text.translatable("command.temporaldisjunction.field_time_set", fieldID, i), false);
-            return i;
-        } else {
-            source.sendFeedback(() -> Text.translatable("command.temporaldisjunction.field_id_missing").formatted(Formatting.RED), false);
-            return 0;
+            snapshotTimeOfDay(source, field);
+            field.timeOfDay = field.timeOfDay + time;
+            int dayTime = getDayTime(field);
+            source.sendSuccess(() -> Component.translatable("command.temporaldisjunction.field_time_set", fieldID, dayTime), false);
+            return dayTime;
         }
-    }
 
+        source.sendFailure(Component.translatable("command.temporaldisjunction.field_id_missing", fieldID).withStyle(ChatFormatting.RED));
+        return 0;
+    }
 }

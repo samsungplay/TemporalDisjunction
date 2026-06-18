@@ -1,7 +1,7 @@
 package com.infiniteplay.temporaldisjunction;
 
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.level.storage.LevelResource;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -11,10 +11,10 @@ import java.util.Properties;
 
 public class Config {
 
-   static Properties config;
+    static Properties config;
 
     public static void init(MinecraftServer server) {
-        File file = new File(server.getSavePath(WorldSavePath.ROOT).toFile(), "temporal_disjunction_config.properties");
+        File file = new File(server.getWorldPath(LevelResource.ROOT).toFile(), "temporal_disjunction_config.properties");
         if(!file.exists()) {
             try {
                 file.createNewFile();
@@ -23,8 +23,8 @@ public class Config {
             }
         }
         config = new Properties();
-        try {
-            config.load(new FileInputStream(file));
+        try (FileInputStream inputStream = new FileInputStream(file)) {
+            config.load(inputStream);
         } catch (IOException e) {
             e.printStackTrace();
         }
@@ -36,8 +36,9 @@ public class Config {
 
 
     public static void save(MinecraftServer server) {
-        try {
-            config.store(new FileWriter(new File(server.getSavePath(WorldSavePath.ROOT).toFile(), "temporal_disjunction_config.properties")),"comments");
+        File file = new File(server.getWorldPath(LevelResource.ROOT).toFile(), "temporal_disjunction_config.properties");
+        try (FileWriter writer = new FileWriter(file)) {
+            config.store(writer, "comments");
         } catch (IOException e) {
             e.printStackTrace();
         }

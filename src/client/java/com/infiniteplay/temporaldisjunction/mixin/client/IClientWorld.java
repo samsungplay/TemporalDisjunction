@@ -1,23 +1,23 @@
 package com.infiniteplay.temporaldisjunction.mixin.client;
 
 
-import net.minecraft.client.world.ClientChunkManager;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.world.EntityList;
+import net.minecraft.client.multiplayer.ClientChunkCache;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.entity.EntityTickList;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-@Mixin(ClientWorld.class)
+@Mixin(ClientLevel.class)
 public interface IClientWorld {
-    @Accessor
-    EntityList getEntityList();
+    @Accessor("tickingEntities")
+    EntityTickList getEntityList();
 
     @Invoker("tickTime")
     void invokeTickTime();
 
-    @Accessor
-    ClientChunkManager getChunkManager();
+    @Accessor("chunkSource")
+    ClientChunkCache getChunkManager();
 
 
 

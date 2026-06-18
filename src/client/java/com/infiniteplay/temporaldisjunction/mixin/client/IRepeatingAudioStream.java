@@ -1,15 +1,15 @@
 package com.infiniteplay.temporaldisjunction.mixin.client;
 
 
-import net.minecraft.client.sound.RepeatingAudioStream;
+import net.minecraft.client.sounds.LoopingAudioStream;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 import java.io.BufferedInputStream;
 
-@Mixin(RepeatingAudioStream.class)
+@Mixin(LoopingAudioStream.class)
 public interface IRepeatingAudioStream {
 
-    @Accessor
+    @Accessor("bufferedInputStream")
     BufferedInputStream getInputStream();
 }
